@@ -1,0 +1,713 @@
+(function () {
+  const state = {
+    snapshot: null,
+    draftThresholds: null,
+    filter: 'live_pass',
+    search: '',
+    sortKey: 'change1h',
+    sortDir: 'desc',
+    prevPrices: new Map(),
+    toastTimer: null,
+    scanPollTimer: null,
+    wasScanning: false,
+    formInitialized: false,
+    alertEnabled: localStorage.getItem('sol_buy_alert_on') === '1',
+    alertedMap: new Map(), // address -> { label, at }
+    titleFlashTimer: null,
+    origTitle: document.title,
+    audioCtx: null,
+  };
+
+  const AVATARS = [
+    ['#eef2ff', '#4f46e5'],
+    ['#ecfdf5', '#059669'],
+    ['#eff6ff', '#2563eb'],
+    ['#fffbeb', '#d97706'],
+    ['#fdf2f8', '#db2777'],
+    ['#f0f9ff', '#0284c7'],
+    ['#f5f3ff', '#7c3aed'],
+  ];
+
+  const SORT_LABELS = {
+    symbol: '代币代号',
+    priceUsd: '价格',
+    marketCap: '市值',
+    change5m: '5分钟涨跌',
+    change1h: '1小时涨跌',
+    change6h: '6小时涨跌',
+    change24h: '24小时涨跌',
+    ageDays: '发布天数',
+    holders: '持币地址',
+    trackCount: '聪明钱',
+    visitingCount: '浏览人数',
+    turnoverRate: '换手率',
+    volumeRatio: '量比',
+    volume24h: '24h 成交额',
+    volume7d: '周成交额',
+    buyTax: '买卖税率',
+    creatorCreatedCount: '发币数',
+  };
+
+  const SOCIAL_LABEL = {
+    passed: '社交已通过',
+    pending: '待人工确认',
+    social_fail: '社交不达标',
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtPrice(n) {
+    if (n == null || !Number.isFinite(Number(n))) return '—';
+    const v = Number(n);
+    if (v === 0) return '$0';
+    const a = Math.abs(v);
+    const d = a >= 1 ? 4 : a >= 0.001 ? 6 : a >= 0.000001 ? 8 : 10;
+    return '$' + v.toFixed(d);
+  }
+
+  function fmtUsd(n) {
+    if (n == null || !Number.isFinite(Number(n))) return '—';
+    const v = Number(n);
+    if (v === 0) return '$0万';
+    const wan = v / 10000;
+    if (Math.abs(wan) >= 100) return '$' + wan.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 }) + '万';
+    if (Math.abs(wan) >= 0.01) return '$' + wan.toFixed(2) + '万';
+    return '$' + wan.toFixed(4) + '万';
+  }
+
+  function fmtNum(n) {
+    if (n == null || !Number.isFinite(Number(n))) return '—';
+    return Number(n).toLocaleString('en-US');
+  }
+
+  function fmtPct(n) {
+    if (n == null || !Number.isFinite(Number(n))) return '—';
+    return (Number(n) * 100).toFixed(2) + '%';
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '未同步';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return [d.getHours(), d.getMinutes(), d.getSeconds()]
+      .map((x) => String(x).padStart(2, '0'))
+      .join(':');
+  }
+
+  function fmtRelativeTime(iso) {
+    if (!iso) return null;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return null;
+    const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
+    if (diffMin < 60) return `${diffMin}分前`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}小时前`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay < 30) return `${diffDay}天前`;
+    return iso.slice(5, 10);
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function playAlertSound() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!state.audioCtx) state.audioCtx = new AC();
+      const ctx = state.audioCtx;
+      if (ctx.state === 'suspended') ctx.resume();
+      const now = ctx.currentTime;
+      const notes = [880, 1108.73, 1318.51];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.11 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.28);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.11);
+        osc.stop(now + idx * 0.11 + 0.3);
+      });
+    } catch {
+      /* ignore audio block */
+    }
+  }
+
+  function flashPageTitle(text) {
+    clearInterval(state.titleFlashTimer);
+    let step = 0;
+    state.titleFlashTimer = setInterval(() => {
+      document.title = step % 2 === 0 ? text : state.origTitle;
+      step++;
+      if (step >= 16) {
+        clearInterval(state.titleFlashTimer);
+        document.title = state.origTitle;
+      }
+    }, 800);
+  }
+
+  function sendDesktopAlert(title, body, tag) {
+    playAlertSound();
+    flashPageTitle(`🔔 ${title}`);
+    showToast(`${title} · ${body}`);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        const n = new Notification(title, { body, tag: tag || undefined, silent: true });
+        n.onclick = () => {
+          window.focus();
+          n.close();
+        };
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function updateAlertBtnUi() {
+    const btn = document.getElementById('btn-alert-toggle');
+    const txt = document.getElementById('alert-toggle-text');
+    if (!btn || !txt) return;
+    btn.setAttribute('data-on', state.alertEnabled ? 'true' : 'false');
+    txt.textContent = state.alertEnabled ? '买点提醒已开' : '开启买点提醒';
+  }
+
+  function checkBuySignals(evaluatedRows) {
+    if (!state.alertEnabled) return;
+    const now = Date.now();
+    const COOLDOWN_MS = 30 * 60 * 1000;
+    const hits = evaluatedRows.filter(
+      (r) => r.allLivePass && r.signal && (r.signal.label === '底部放量' || r.signal.label === '洗盘重启')
+    );
+    for (const r of hits) {
+      const prev = state.alertedMap.get(r.address);
+      if (prev && prev.label === r.signal.label && now - prev.at < COOLDOWN_MS) continue;
+      state.alertedMap.set(r.address, { label: r.signal.label, at: now });
+      const icon = r.signal.label === '底部放量' ? '🔥' : '🚀';
+      const title = `${icon} ${r.signal.label}：${r.symbol}`;
+      const chg1h = r.change1h != null ? `${r.change1h > 0 ? '+' : ''}${Number(r.change1h).toFixed(1)}%` : '—';
+      const volr = r.volumeRatio != null ? `${r.volumeRatio.toFixed(1)}x` : '—';
+      const turn = r.turnoverRate != null ? `${r.turnoverRate.toFixed(1)}%` : '—';
+      const body = `市值 ${fmtUsd(r.marketCap)} · 1h ${chg1h} · 量比 ${volr} · 换手 ${turn}`;
+      sendDesktopAlert(title, body, `sol-buy-${r.address}`);
+    }
+  }
+
+  function evaluateRow(r, T) {
+    const checks = {
+      marketCap:
+        r.marketCap != null
+          ? (T.minMarketCapUsd == null || r.marketCap >= T.minMarketCapUsd) &&
+            (T.maxMarketCapUsd == null || r.marketCap <= T.maxMarketCapUsd)
+          : null,
+      age: r.ageDays != null ? T.minAgeDays == null || r.ageDays >= T.minAgeDays : null,
+      holders: r.holders != null ? T.minHolders == null || r.holders >= T.minHolders : null,
+      volume24h: r.volume24h != null ? T.minVolume24hUsd == null || r.volume24h >= T.minVolume24hUsd : null,
+      volume7d: r.volume7d != null ? T.minVolume7dUsd == null || r.volume7d >= T.minVolume7dUsd : null,
+      tax:
+        r.buyTax != null || r.sellTax != null
+          ? T.maxTaxRate == null || Math.max(r.buyTax || 0, r.sellTax || 0) <= T.maxTaxRate
+          : null,
+      dev:
+        r.creatorCreatedCount != null
+          ? T.maxCreatorCreatedCount == null || r.creatorCreatedCount <= T.maxCreatorCreatedCount
+          : null,
+    };
+    const activeRules = [
+      { enabled: T.minMarketCapUsd != null || T.maxMarketCapUsd != null, ok: checks.marketCap },
+      { enabled: T.minAgeDays != null, ok: checks.age },
+      { enabled: T.minHolders != null, ok: checks.holders },
+      { enabled: T.minVolume24hUsd != null, ok: checks.volume24h },
+      { enabled: T.minVolume7dUsd != null, ok: checks.volume7d },
+      { enabled: T.maxTaxRate != null, ok: checks.tax },
+      { enabled: T.maxCreatorCreatedCount != null, ok: checks.dev },
+    ].filter((x) => x.enabled);
+    const passCount = activeRules.filter((x) => x.ok === true).length;
+    const totalChecks = activeRules.length;
+    const allLivePass = totalChecks > 0 && passCount === totalChecks;
+    const turnoverRate =
+      r.volume24h != null && r.marketCap != null && Number(r.marketCap) > 0
+        ? (Number(r.volume24h) / Number(r.marketCap)) * 100
+        : null;
+    const volumeRatio =
+      r.volume24h != null && r.volume7d != null && Number(r.volume7d) > 0
+        ? Number(r.volume24h) / (Number(r.volume7d) / 7)
+        : null;
+    const drawdown7dPct =
+      r.priceUsd != null && r.high7d != null && Number(r.high7d) > 0
+        ? ((Number(r.priceUsd) - Number(r.high7d)) / Number(r.high7d)) * 100
+        : null;
+
+    const c1h = r.change1h != null ? Number(r.change1h) : null;
+    const c6h = r.change6h != null ? Number(r.change6h) : null;
+    const c24h = r.change24h != null ? Number(r.change24h) : null;
+    const detailParts = [];
+    if (volumeRatio != null) detailParts.push(`量比 ${volumeRatio.toFixed(2)}x`);
+    if (turnoverRate != null) detailParts.push(`换手 ${turnoverRate.toFixed(1)}%`);
+    if (drawdown7dPct != null) detailParts.push(`距7日高点 ${drawdown7dPct.toFixed(1)}%`);
+    if (r.top10HolderRate != null) detailParts.push(`Top10 ${(Number(r.top10HolderRate) * 100).toFixed(1)}%`);
+    const detailStr = detailParts.join(' · ');
+
+    let signal = null;
+    if (
+      (turnoverRate != null && turnoverRate >= 35 && c24h != null && c24h <= -5 && c1h != null && c1h < 0) ||
+      (c24h != null && c24h <= -20 && volumeRatio != null && volumeRatio >= 1.5)
+    ) {
+      signal = { label: '放量阴跌', cls: 'sig-dump', tip: `⚠️ 高换手下跌，疑似派发/刷量阴跌（${detailStr}）` };
+    } else if ((c24h != null && c24h >= 100) || (c1h != null && c1h >= 35)) {
+      signal = { label: '短线过热', cls: 'sig-hot', tip: `⚠️ 短线涨幅过大，谨防追高接盘（${detailStr}）` };
+    } else if (
+      volumeRatio != null &&
+      volumeRatio >= 1.8 &&
+      turnoverRate != null &&
+      turnoverRate >= 15 &&
+      c1h != null &&
+      c1h >= 3 &&
+      c6h != null &&
+      c6h > 0 &&
+      (c24h == null || (c24h >= 0 && c24h < 80))
+    ) {
+      signal = { label: '底部放量', cls: 'sig-fire', tip: `🔥 底部放量首波启动且未过热，重点观察买点（${detailStr}）` };
+    } else if (
+      turnoverRate != null &&
+      turnoverRate >= 40 &&
+      c1h != null &&
+      c1h >= 3 &&
+      c6h != null &&
+      c6h > 0 &&
+      (Number(r.smartWallets) || 0) >= 50
+    ) {
+      signal = { label: '洗盘重启', cls: 'sig-rocket', tip: `🚀 高换手强势重启，右侧顺势观察（${detailStr}）` };
+    } else if (
+      drawdown7dPct != null &&
+      drawdown7dPct <= -30 &&
+      drawdown7dPct >= -65 &&
+      c1h != null &&
+      c1h > 0 &&
+      (c6h == null || c6h >= 0)
+    ) {
+      signal = { label: '回踩企稳', cls: 'sig-watch', tip: `👀 回调到位初步企稳，等放量确认（${detailStr}）` };
+    }
+
+    return { ...r, turnoverRate, volumeRatio, drawdown7dPct, signal, checks, passCount, totalChecks, allLivePass };
+  }
+
+  function populateForm(T) {
+    const set = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v == null ? '' : String(v);
+    };
+    const toWan = (v) => (v == null ? null : Number((Number(v) / 10000).toFixed(4)));
+    set('th-minMc', toWan(T.minMarketCapUsd));
+    set('th-maxMc', toWan(T.maxMarketCapUsd));
+    set('th-minAge', T.minAgeDays);
+    set('th-minHolders', T.minHolders);
+    set('th-minVol', toWan(T.minVolume24hUsd));
+    set('th-minVol7d', toWan(T.minVolume7dUsd));
+    set('th-maxTax', T.maxTaxRate != null ? Number((T.maxTaxRate * 100).toFixed(4)) : '');
+    set('th-maxDev', T.maxCreatorCreatedCount);
+  }
+
+  function readForm() {
+    const num = (id) => {
+      const raw = document.getElementById(id)?.value?.trim();
+      if (raw === '' || raw == null) return null;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    };
+    const fromWan = (id) => {
+      const v = num(id);
+      return v == null ? null : Math.round(v * 10000);
+    };
+    const taxPct = num('th-maxTax');
+    return {
+      ...(state.snapshot?.thresholds || {}),
+      minMarketCapUsd: fromWan('th-minMc'),
+      maxMarketCapUsd: fromWan('th-maxMc'),
+      minAgeDays: num('th-minAge'),
+      minHolders: num('th-minHolders'),
+      minVolume24hUsd: fromWan('th-minVol'),
+      minVolume7dUsd: fromWan('th-minVol7d'),
+      maxTaxRate: taxPct == null ? null : taxPct / 100,
+      maxCreatorCreatedCount: num('th-maxDev'),
+    };
+  }
+
+  function renderSources(snap) {
+    const proxyTag = document.getElementById('proxy-tag');
+    if (proxyTag) {
+      proxyTag.textContent = snap.proxy ? `代理 ${snap.proxy}` : snap.proxyChecked ? '直连' : '探测中…';
+    }
+  }
+
+  function renderChg(val) {
+    if (val == null || !Number.isFinite(Number(val))) return '<span class="chg-na">—</span>';
+    const n = Number(val);
+    const cls = n > 0.005 ? 'chg-up' : n < -0.005 ? 'chg-down' : 'chg-flat';
+    return `<span class="chg-pill ${cls}">${n > 0 ? '+' : ''}${n.toFixed(2)}%</span>`;
+  }
+
+  function renderChk(ok) {
+    if (ok === false) return '<span class="chk fail" title="未达阈值">✕</span>';
+    return '';
+  }
+
+  function updateSortUi() {
+    document.querySelectorAll('#sort-header .sh-btn').forEach((btn) => {
+      if (btn.dataset.sort === state.sortKey) {
+        btn.setAttribute('data-dir', state.sortDir);
+      } else {
+        btn.removeAttribute('data-dir');
+      }
+    });
+    const status = document.getElementById('sort-status');
+    if (status) {
+      const label = SORT_LABELS[state.sortKey] || state.sortKey;
+      status.textContent = `当前排序：${label} ${state.sortDir === 'asc' ? '▲ 升序' : '▼ 降序'}`;
+    }
+  }
+
+  function renderList() {
+    if (!state.snapshot) return;
+    const T = state.draftThresholds || state.snapshot.thresholds || {};
+    const evaluated = (state.snapshot.rows || []).map((r) => evaluateRow(r, T));
+    checkBuySignals(evaluated);
+
+    const livePassCount = evaluated.filter((r) => r.allLivePass).length;
+    const totalVol = evaluated.reduce((s, r) => s + (Number(r.volume24h) || 0), 0);
+    const totalLiq = evaluated.reduce((s, r) => s + (Number(r.liquidityUsd) || 0), 0);
+
+    document.getElementById('sum-total').textContent = `${evaluated.length} 个代币`;
+    document.getElementById('sum-pass').textContent = `${livePassCount}/${evaluated.length}`;
+    document.getElementById('sum-vol').textContent = fmtUsd(totalVol);
+    document.getElementById('sum-liq').textContent = fmtUsd(totalLiq);
+
+    document.getElementById('cnt-all').textContent = evaluated.length;
+    document.getElementById('cnt-live_pass').textContent = livePassCount;
+    document.getElementById('cnt-passed').textContent = evaluated.filter((r) => r.allLivePass && r.overall === 'passed').length;
+
+    const q = state.search.trim().toLowerCase();
+    const list = evaluated.filter((r) => {
+      if (state.filter === 'live_pass' && !r.allLivePass) return false;
+      if (state.filter === 'passed' && !(r.allLivePass && r.overall === 'passed')) return false;
+      if (q && !`${r.symbol} ${r.name} ${r.address}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const key = state.sortKey;
+    const dir = state.sortDir === 'asc' ? 1 : -1;
+    list.sort((a, b) => {
+      if (key === 'symbol') {
+        return String(a.symbol || '').localeCompare(String(b.symbol || ''), 'en') * dir;
+      }
+      const av = a[key] == null ? (dir === 1 ? 1e18 : -1e18) : Number(a[key]);
+      const bv = b[key] == null ? (dir === 1 ? 1e18 : -1e18) : Number(b[key]);
+      return (av - bv) * dir;
+    });
+
+    updateSortUi();
+
+    const stack = document.getElementById('rows-stack');
+    if (!list.length) {
+      stack.innerHTML = `<div class="empty-row">当前阈值下没有完全符合全部指标的代币（已自动隐藏 ${evaluated.length} 个未达标代币）。您可以在上方调宽指标阈值，或点击「查看全部（含未达标）」对比查看。</div>`;
+      return;
+    }
+
+    stack.innerHTML = list
+      .map((r) => {
+        const shortAddr = `${r.address.slice(0, 6)}…${r.address.slice(-4)}`;
+
+        const prevPrice = state.prevPrices.get(r.address);
+        let flash = '';
+        if (prevPrice != null && r.priceUsd != null && prevPrice !== r.priceUsd) {
+          flash = r.priceUsd > prevPrice ? ' flash-up' : ' flash-down';
+        }
+        if (r.priceUsd != null) state.prevPrices.set(r.address, r.priceUsd);
+
+        const taxDisplay =
+          r.buyTax == null && r.sellTax == null
+            ? '—'
+            : `${(Number(r.buyTax || 0) * 100).toFixed(2)}% / ${(Number(r.sellTax || 0) * 100).toFixed(2)}%`;
+
+        const trackTitle = `全网聪明钱钱包 ${fmtNum(r.smartWallets)}（KOL ${fmtNum(r.renownedWallets)} / 巨鲸 ${fmtNum(r.whaleWallets)}）`;
+
+        const twRel = fmtRelativeTime(r.twitter?.lastTweetAt);
+        const twLabel = twRel ? `X ${twRel}` : 'X';
+        const twTitle = twRel
+          ? `最新发帖：${r.twitter.lastTweetAt.slice(0, 16).replace('T', ' ')} UTC（点击打开推特）`
+          : '点击打开推特查看最新动态（配置 TWITTERAPI_IO_KEY 后自动显示最新发帖时间）';
+
+        return `<article class="token-row${r.allLivePass ? ' all-pass' : ''}">
+          <div class="row-main row-grid">
+            <div class="tk-cell">
+              <span class="tk-sym" title="${esc(r.name)}">${esc(r.symbol)}</span>
+              <button class="tk-copy-btn" type="button" data-copy="${esc(r.address)}" title="点击复制完整合约：${esc(r.address)}">复制</button>
+              ${r.signal ? `<span class="sig-badge ${r.signal.cls}" title="${esc(r.signal.tip)}">${esc(r.signal.label)}</span>` : ''}
+              ${!r.allLivePass ? `<span class="pass-tag part">${r.passCount}/${r.totalChecks}</span>` : ''}
+            </div>
+
+            <div class="cell-num"><span class="price-val${flash}">${fmtPrice(r.priceUsd)}</span></div>
+
+            <div class="cell-num">
+              <span class="val-with-flag${r.checks.marketCap === false ? ' fail' : ''}">
+                ${renderChk(r.checks.marketCap)}<span>${fmtUsd(r.marketCap)}</span>
+              </span>
+            </div>
+
+            <div class="cell-center">${renderChg(r.change5m)}</div>
+            <div class="cell-center">${renderChg(r.change1h)}</div>
+            <div class="cell-center">${renderChg(r.change6h)}</div>
+            <div class="cell-center">${renderChg(r.change24h)}</div>
+
+            <div class="cell-num">
+              <span class="val-with-flag${r.checks.age === false ? ' fail' : ''}">
+                ${renderChk(r.checks.age)}<span>${r.ageDays != null ? r.ageDays + '天' : '—'}</span>
+              </span>
+            </div>
+
+            <div class="cell-num">
+              <span class="val-with-flag${r.checks.holders === false ? ' fail' : ''}">
+                ${renderChk(r.checks.holders)}<span>${fmtNum(r.holders)}</span>
+              </span>
+            </div>
+
+            <div class="cell-num">
+              <span class="val-with-flag" title="${esc(trackTitle)}">${r.trackCount != null ? fmtNum(r.trackCount) : '—'}</span>
+            </div>
+
+            <div class="cell-num">
+              <span class="val-with-flag">${r.visitingCount != null ? fmtNum(r.visitingCount) + ' 人' : '—'}</span>
+            </div>
+
+            <div class="cell-num">
+              <span class="val-with-flag${r.turnoverRate != null && r.turnoverRate >= 30 ? ' turn-hot' : ''}" title="24h 成交额 ÷ 市值">${r.turnoverRate != null ? r.turnoverRate.toFixed(1) + '%' : '—'}</span>
+            </div>
+
+            <div class="cell-num">
+              <span class="val-with-flag${r.volumeRatio != null && r.volumeRatio >= 1.8 ? ' volr-hot' : ''}" title="24h 成交额 ÷ 近7日日均成交额">${r.volumeRatio != null ? r.volumeRatio.toFixed(2) + 'x' : '—'}</span>
+            </div>
+
+            <div class="cell-num">
+              <span class="val-with-flag${r.checks.volume24h === false ? ' fail' : ''}">
+                ${renderChk(r.checks.volume24h)}<span>${fmtUsd(r.volume24h)}</span>
+              </span>
+            </div>
+
+            <div class="cell-num">
+              <span class="val-with-flag${r.checks.volume7d === false ? ' fail' : ''}">
+                ${renderChk(r.checks.volume7d)}<span>${fmtUsd(r.volume7d)}</span>
+              </span>
+            </div>
+
+            <div class="cell-num">
+              <span class="val-with-flag${r.checks.tax === false ? ' fail' : ''}">
+                ${renderChk(r.checks.tax)}<span class="tax-text" title="买入税 / 卖出税">${esc(taxDisplay)}</span>
+              </span>
+            </div>
+
+            <div class="cell-center">
+              <span class="dev-pill ${r.checks.dev === false ? 'dev-fail' : 'dev-ok'}">${r.creatorCreatedCount != null ? esc(r.creatorCreatedCount) : '—'}</span>
+            </div>
+
+            <div class="cell-links">
+              <a class="lnk-btn" href="${esc(r.links.gmgn)}" target="_blank" rel="noopener">GMGN</a>
+              <a class="lnk-btn" href="${esc(r.links.dex)}" target="_blank" rel="noopener">DEX</a>
+              ${r.twitter?.url ? `<a class="lnk-btn lnk-tw" href="${esc(r.twitter.url)}" target="_blank" rel="noopener" title="${esc(twTitle)}">${esc(twLabel)}</a>` : ''}
+              ${r.website ? `<a class="lnk-btn lnk-ws" href="${esc(r.website)}" target="_blank" rel="noopener">官网</a>` : ''}
+            </div>
+          </div>
+        </article>`;
+      })
+      .join('');
+  }
+
+  async function loadSnapshot() {
+    try {
+      const res = await fetch('/api/snapshot', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      state.snapshot = await res.json();
+      if (!state.formInitialized) {
+        state.draftThresholds = { ...state.snapshot.thresholds };
+        populateForm(state.draftThresholds);
+        state.formInitialized = true;
+      }
+      renderSources(state.snapshot);
+      renderList();
+    } catch (e) {
+      console.error('[ui] 拉取失败:', e);
+    }
+  }
+
+  async function triggerSync(source = 'all') {
+    const label = source === 'dex' ? 'DexScreener' : source === 'gmgn' ? 'GMGN' : 'DexScreener 与 GMGN';
+    showToast(`正在同步 ${label}…`);
+    try {
+      const res = await fetch(`/api/refresh?source=${source}`, { method: 'POST' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      state.snapshot = await res.json();
+      renderSources(state.snapshot);
+      renderList();
+      showToast(`${label} 同步完成`);
+    } catch (e) {
+      showToast(`同步失败：${e.message}`);
+    }
+  }
+
+  // 顶部指标实时联动 + 1 秒防抖自动同步后端并触发新范围全网扫描
+  let autoSaveTimer = null;
+  async function saveThresholdsToServer(silent = false) {
+    try {
+      const res = await fetch('/api/thresholds', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(readForm()),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      state.snapshot = await res.json();
+      state.draftThresholds = { ...state.snapshot.thresholds };
+      if (!silent) {
+        populateForm(state.draftThresholds);
+        showToast('指标配置已保存，后台已按新范围全网扫描');
+      }
+      renderList();
+    } catch (e) {
+      if (!silent) showToast('保存失败：' + e.message);
+    }
+  }
+
+  document.getElementById('threshold-form').addEventListener('input', () => {
+    state.draftThresholds = readForm();
+    renderList();
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => saveThresholdsToServer(true), 1000);
+  });
+
+  document.getElementById('btn-save-th').addEventListener('click', () => {
+    clearTimeout(autoSaveTimer);
+    saveThresholdsToServer(false);
+  });
+
+  document.getElementById('btn-reset-th').addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/thresholds/reset', { method: 'POST' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      state.snapshot = await res.json();
+      state.draftThresholds = { ...state.snapshot.thresholds };
+      populateForm(state.draftThresholds);
+      renderList();
+      showToast('已恢复默认指标阈值');
+    } catch (e) {
+      showToast('恢复失败：' + e.message);
+    }
+  });
+
+  // 行上方表头点击排序
+  document.getElementById('sort-header').addEventListener('click', (e) => {
+    const btn = e.target.closest('.sh-btn');
+    if (!btn) return;
+    const key = btn.dataset.sort;
+    if (state.sortKey === key) {
+      state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+    } else {
+      state.sortKey = key;
+      state.sortDir = key === 'symbol' ? 'asc' : 'desc';
+    }
+    renderList();
+  });
+
+  document.getElementById('filter-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.f-pill');
+    if (!btn) return;
+    state.filter = btn.dataset.filter;
+    document.querySelectorAll('.f-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    renderList();
+  });
+
+  document.getElementById('search-input').addEventListener('input', (e) => {
+    state.search = e.target.value || '';
+    renderList();
+  });
+
+  document.getElementById('rows-stack').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-copy]');
+    if (!btn) return;
+    const addr = btn.getAttribute('data-copy');
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(addr).then(() => showToast(`已复制合约：${addr.slice(0, 6)}…${addr.slice(-4)}`));
+    }
+  });
+
+  // 买点桌面提醒开关与一键测试
+  const btnAlertToggle = document.getElementById('btn-alert-toggle');
+  const btnAlertTest = document.getElementById('btn-alert-test');
+
+  if (btnAlertToggle) {
+    btnAlertToggle.addEventListener('click', async () => {
+      state.alertEnabled = !state.alertEnabled;
+      localStorage.setItem('sol_buy_alert_on', state.alertEnabled ? '1' : '0');
+      updateAlertBtnUi();
+      if (state.alertEnabled) {
+        if ('Notification' in window && Notification.permission === 'default') {
+          try {
+            await Notification.requestPermission();
+          } catch {
+            /* ignore */
+          }
+        }
+        playAlertSound();
+        showToast('已开启买点提醒（出现「底部放量 / 洗盘重启」将自动响铃+弹窗）');
+      } else {
+        showToast('已暂停买点提醒');
+      }
+    });
+  }
+
+  if (btnAlertTest) {
+    btnAlertTest.addEventListener('click', async () => {
+      if ('Notification' in window && Notification.permission === 'default') {
+        try {
+          await Notification.requestPermission();
+        } catch {
+          /* ignore */
+        }
+      }
+      sendDesktopAlert(
+        '🔥 底部放量：测试币种',
+        '市值 $44.8万 · 1h +23.7% · 量比 2.7x · 换手 17.1%',
+        'sol-buy-test'
+      );
+      if ('Notification' in window && Notification.permission === 'denied') {
+        showToast('已响铃！如需桌面弹窗，请在浏览器地址栏左侧允许通知权限');
+      }
+    });
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.titleFlashTimer) {
+      clearInterval(state.titleFlashTimer);
+      state.titleFlashTimer = null;
+      document.title = state.origTitle;
+    }
+  });
+
+  updateAlertBtnUi();
+
+  loadSnapshot();
+  setInterval(loadSnapshot, 3000);
+})();

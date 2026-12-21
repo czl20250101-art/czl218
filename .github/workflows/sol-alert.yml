@@ -1,0 +1,50 @@
+name: Solana 买点云端巡检与微信提醒
+
+on:
+  schedule:
+    # 每 10 分钟自动在云端扫描一次（电脑关机也会 24 小时运行）
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      send_test:
+        description: '勾选后发送一条测试微信消息（验证推送配置）'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 恢复推送冷却缓存（防止重复刷屏）
+        uses: actions/cache@v4
+        with:
+          path: data/cloud-alert-state.json
+          key: sol-alert-state-${{ github.run_id }}
+          restore-keys: |
+            sol-alert-state-
+
+      - name: 执行测试推送
+        if: ${{ inputs.send_test == true }}
+        env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+        run: node cloud-monitor.mjs --test
+
+      - name: 执行全网巡检与买点推送
+        if: ${{ inputs.send_test != true }}
+        env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          ALERT_COOLDOWN_MIN: '60'
+        run: node cloud-monitor.mjs

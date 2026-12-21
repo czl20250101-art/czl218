@@ -1,0 +1,14 @@
+{
+  "name": "sol-screener-v2",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Solana 代币筛选终端 V2 — 浅色现代界面 + DexScreener & GMGN 双源实时同步",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

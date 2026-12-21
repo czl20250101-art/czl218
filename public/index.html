@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Solana 代币实时筛选台 · DexScreener & GMGN</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- 顶部吸顶品牌与双源状态栏 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 7h11l3-3H8L5 7Z" />
+            <path d="M5 17h11l3-3H8l-3 3Z" />
+            <path d="M19 12H8l-3 3h11l3-3Z" />
+          </svg>
+        </div>
+        <div class="brand-info">
+          <h1>Solana 代币实时筛选台</h1>
+          <div class="brand-meta">
+            <span id="sum-total">0 个代币</span>
+            <span class="dot-sep">·</span>
+            <span class="meta-accent">实时全达标 <b id="sum-pass">0/0</b></span>
+            <span class="dot-sep">·</span>
+            <span>24h 成交 <b id="sum-vol">—</b></span>
+            <span class="dot-sep">·</span>
+            <span>流动性 <b id="sum-liq">—</b></span>
+            <span class="dot-sep">·</span>
+            <span class="proxy-chip" id="proxy-tag">代理探测中…</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="alert-bar">
+        <button class="btn-alert" id="btn-alert-toggle" type="button" title="当达标列表出现「底部放量」或「洗盘重启」买点信号时，发出提示音并弹出桌面通知">
+          <span class="alert-dot" aria-hidden="true"></span>
+          <span id="alert-toggle-text">开启买点提醒</span>
+        </button>
+        <button class="btn-alert-test" id="btn-alert-test" type="button" title="立刻试听提示音并测试 Windows 右下角桌面弹窗">测试</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <!-- 最上方：可实时修改的筛选指标面板 -->
+    <section class="threshold-panel" aria-label="筛选指标设置">
+      <div class="tp-head">
+        <div class="tp-title">
+          <span class="tp-badge">筛选指标</span>
+          <span class="tp-desc">任意修改数值，下方列表实时重算达标状态</span>
+          <span class="tp-rule">固定规则：代号 3–8 字母（全大/小写）· 必须有推特与官网登录入口</span>
+        </div>
+        <div class="tp-actions">
+          <button class="btn-save" id="btn-save-th" type="button">保存配置</button>
+          <button class="btn-reset" id="btn-reset-th" type="button">恢复默认</button>
+        </div>
+      </div>
+
+      <form class="tp-grid" id="threshold-form">
+        <label class="tp-field">
+          <span>市值下限</span>
+          <div class="tp-input"><i>$</i><input type="number" id="th-minMc" step="0.5" min="0" placeholder="不限" /><em>万</em></div>
+        </label>
+        <label class="tp-field">
+          <span>市值上限</span>
+          <div class="tp-input"><i>$</i><input type="number" id="th-maxMc" step="10" min="0" placeholder="不限" /><em>万</em></div>
+        </label>
+        <label class="tp-field">
+          <span>发布天数 ≥</span>
+          <div class="tp-input"><input type="number" id="th-minAge" step="1" min="0" placeholder="0" /><em>天</em></div>
+        </label>
+        <label class="tp-field">
+          <span>持币地址 ≥</span>
+          <div class="tp-input"><input type="number" id="th-minHolders" step="100" min="0" placeholder="0" /><em>个</em></div>
+        </label>
+        <label class="tp-field">
+          <span>24h 成交 ≥</span>
+          <div class="tp-input"><i>$</i><input type="number" id="th-minVol" step="0.5" min="0" placeholder="0" /><em>万</em></div>
+        </label>
+        <label class="tp-field">
+          <span>周成交额 ≥</span>
+          <div class="tp-input"><i>$</i><input type="number" id="th-minVol7d" step="1" min="0" placeholder="0" /><em>万</em></div>
+        </label>
+        <label class="tp-field">
+          <span>买卖税率 ≤</span>
+          <div class="tp-input"><input type="number" id="th-maxTax" step="0.05" min="0" max="100" placeholder="不限" /><em>%</em></div>
+        </label>
+        <label class="tp-field">
+          <span>开发者发币 ≤</span>
+          <div class="tp-input"><input type="number" id="th-maxDev" step="1" min="0" placeholder="不限" /><em>个</em></div>
+        </label>
+      </form>
+    </section>
+
+    <!-- 筛选分组与搜索条 -->
+    <section class="control-bar">
+      <div class="filter-pills" id="filter-tabs" role="tablist">
+        <button class="f-pill active" data-filter="live_pass" type="button">仅看符合指标 <span class="f-cnt" id="cnt-live_pass">0</span></button>
+        <button class="f-pill" data-filter="passed" type="button">符合+社交通过 <span class="f-cnt" id="cnt-passed">0</span></button>
+        <button class="f-pill" data-filter="all" type="button">查看全部（含未达标） <span class="f-cnt" id="cnt-all">0</span></button>
+      </div>
+
+      <div class="control-right">
+        <span class="sort-status" id="sort-status">当前排序：达标项数 ▼</span>
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input id="search-input" type="search" placeholder="搜索代号、名称或合约…" autocomplete="off" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 行上方可点击排序的指标表头 -->
+    <section class="list-wrap">
+      <div class="sort-header row-grid" id="sort-header" role="row">
+        <button class="sh-btn" data-sort="symbol" type="button">代币 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="priceUsd" type="button">价格 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="marketCap" type="button">市值 <span class="sh-arrow"></span></button>
+        <button class="sh-btn center" data-sort="change5m" type="button">5分钟 <span class="sh-arrow"></span></button>
+        <button class="sh-btn center" data-sort="change1h" type="button">1小时 <span class="sh-arrow"></span></button>
+        <button class="sh-btn center" data-sort="change6h" type="button">6小时 <span class="sh-arrow"></span></button>
+        <button class="sh-btn center" data-sort="change24h" type="button">24小时 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="ageDays" type="button">发布 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="holders" type="button">持币地址 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="trackCount" type="button">聪明钱 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="visitingCount" type="button">浏览 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="turnoverRate" type="button">换手率 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="volumeRatio" type="button">量比 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="volume24h" type="button">24h 成交额 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="volume7d" type="button">周成交额 <span class="sh-arrow"></span></button>
+        <button class="sh-btn right" data-sort="buyTax" type="button">买卖税率 <span class="sh-arrow"></span></button>
+        <button class="sh-btn center" data-sort="creatorCreatedCount" type="button">发币数 <span class="sh-arrow"></span></button>
+        <span class="sh-label right">链接</span>
+      </div>
+
+      <!-- 每个币独立一行的现代悬浮卡片行 -->
+      <div class="rows-stack" id="rows-stack" aria-live="polite">
+        <div class="empty-row">正在从 DexScreener 与 GMGN 同步实时数据…</div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

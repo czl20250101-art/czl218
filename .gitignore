@@ -1,0 +1,5 @@
+node_modules/
+data/auth.json
+data/live-cache.json
+data/cloud-alert-state.json
+*.log
