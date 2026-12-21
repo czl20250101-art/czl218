@@ -5,8 +5,12 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { DualSourceEngine } from './src/sources.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -28,6 +32,42 @@ const MIME = {
 
 const seedData = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
 const engine = new DualSourceEngine(seedData, DATA_FILE, AUTH_FILE);
+
+let cloudSyncTimer = null;
+let cloudSyncRunning = false;
+
+function scheduleCloudSync() {
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(async () => {
+    if (cloudSyncRunning) return;
+    cloudSyncRunning = true;
+    try {
+      const env = { ...process.env };
+      const px = engine.proxy || 'http://127.0.0.1:7890';
+      if (px) {
+        env.HTTP_PROXY = px;
+        env.HTTPS_PROXY = px;
+      }
+      const opts = { cwd: ROOT, env, windowsHide: true, timeout: 30000 };
+      await execFileAsync('git', ['add', 'data/tokens.json'], opts);
+      let hasDiff = false;
+      try {
+        await execFileAsync('git', ['diff', '--cached', '--quiet'], opts);
+      } catch {
+        hasDiff = true;
+      }
+      if (hasDiff) {
+        await execFileAsync('git', ['commit', '-m', 'chore: 自动同步本地筛选阈值到云端'], opts);
+        await execFileAsync('git', ['push', 'origin', 'main'], opts);
+        console.log('[server] 筛选阈值已自动同步至 GitHub 云端');
+      }
+    } catch (e) {
+      console.error('[server] 自动同步云端失败:', e?.message || e);
+    } finally {
+      cloudSyncRunning = false;
+    }
+  }, 5000);
+}
 
 function sendJson(res, status, data) {
   const body = Buffer.from(JSON.stringify(data), 'utf8');
@@ -100,6 +140,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readJsonBody(req);
       engine.updateThresholds(body);
+      scheduleCloudSync();
       if (!engine.status.scan.scanning) {
         engine.scanMarket().catch(() => {});
       }
@@ -111,6 +152,7 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/api/thresholds/reset' && req.method === 'POST') {
     engine.resetThresholds();
+    scheduleCloudSync();
     if (!engine.status.scan.scanning) {
       engine.scanMarket().catch(() => {});
     }
