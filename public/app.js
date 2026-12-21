@@ -16,6 +16,7 @@
     titleFlashTimer: null,
     origTitle: document.title,
     audioCtx: null,
+    traderFormInitialized: false,
   };
 
   const AVATARS = [
@@ -349,11 +350,152 @@
     };
   }
 
+  function renderHistory(snap) {
+    const listEl = document.getElementById('history-list');
+    const clearBtn = document.getElementById('btn-clear-history');
+    if (!listEl) return;
+    const hist = snap.signalHistory || [];
+    if (!hist.length) {
+      listEl.innerHTML = '<span class="hb-empty">暂无（触发「底部放量 / 洗盘重启」将自动留存 24 小时，方便次日回看）</span>';
+      if (clearBtn) clearBtn.style.display = 'none';
+      return;
+    }
+    if (clearBtn) clearBtn.style.display = '';
+    const liveMap = new Map((snap.rows || []).map((r) => [r.address, r]));
+    listEl.innerHTML = hist
+      .slice(0, 15)
+      .map((h) => {
+        const d = new Date(Number(h.at));
+        const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const isFire = h.label === '底部放量';
+        const icon = isFire ? '🔥' : '🚀';
+        const live = liveMap.get(h.address);
+        let deltaHtml = '';
+        if (live?.marketCap != null && h.marketCap > 0) {
+          const pct = ((live.marketCap - h.marketCap) / h.marketCap) * 100;
+          const cls = pct >= 0 ? 'up' : 'down';
+          deltaHtml = ` <span class="hb-delta ${cls}">→ 现${fmtUsd(live.marketCap)} (${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%)</span>`;
+        }
+        const tip = `触发时间：${d.toLocaleString('zh-CN')} · ${h.label} · 触发市值 ${fmtUsd(h.marketCap)} · 量比 ${h.volumeRatio ?? '—'}x · 换手 ${h.turnoverRate ?? '—'}%（点击打开 GMGN）`;
+        return `<a class="hb-chip ${isFire ? 'fire' : 'rocket'}" href="${esc(h.gmgnUrl)}" target="_blank" rel="noopener" title="${esc(tip)}"><span>${icon}</span><span class="hb-time">${hm}</span><span class="hb-sym">${esc(h.symbol)}</span><span>${esc(h.label)} ${fmtUsd(h.marketCap)}</span>${deltaHtml}</a>`;
+      })
+      .join('');
+  }
+
+  function renderTrader(tr) {
+    if (!tr) return;
+    const cfg = tr.config || {};
+    const sw = document.getElementById('btn-tr-toggle');
+    const swTxt = document.getElementById('tr-toggle-text');
+    if (sw && swTxt) {
+      sw.setAttribute('data-on', cfg.enabled ? 'true' : 'false');
+      swTxt.textContent = cfg.enabled ? '自动交易运行中' : '自动交易已暂停';
+    }
+    const eq = document.getElementById('tr-equity');
+    const cash = document.getElementById('tr-cash');
+    const pnl = document.getElementById('tr-pnl');
+    const wr = document.getElementById('tr-winrate');
+    const pc = document.getElementById('tr-pos-cnt');
+    const halt = document.getElementById('tr-halt-tag');
+    if (eq) eq.textContent = `$${Number(tr.totalEquityUsd || 0).toFixed(2)}`;
+    if (cash) cash.textContent = `$${Number(tr.cashUsd || 0).toFixed(2)}`;
+    if (pnl) {
+      const p = Number(tr.totalPnlUsd || 0);
+      const pct = Number(tr.totalPnlPct || 0);
+      pnl.textContent = `${p >= 0 ? '+' : ''}$${p.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)`;
+      pnl.className = p > 0.01 ? 'up' : p < -0.01 ? 'down' : '';
+    }
+    if (wr) {
+      wr.textContent =
+        tr.winRatePct != null
+          ? `${tr.winRatePct.toFixed(0)}% (${tr.stats.wins}/${tr.stats.totalClosed})`
+          : '—';
+    }
+    if (pc) pc.textContent = `${(tr.positions || []).length}/${cfg.maxPositions || 3}`;
+    if (halt) halt.style.display = tr.dailyLoss?.halted ? '' : 'none';
+
+    if (!state.traderFormInitialized) {
+      const setV = (id, v) => {
+        const el = document.getElementById(id);
+        if (el && v != null) el.value = String(v);
+      };
+      setV('tr-order', cfg.orderSizeUsd);
+      setV('tr-maxpos', cfg.maxPositions);
+      setV('tr-sl', cfg.stopLossPct);
+      setV('tr-tp1', cfg.tp1Pct);
+      setV('tr-trail', cfg.trailingStopPct);
+      setV('tr-daily', cfg.dailyMaxLossUsd);
+      state.traderFormInitialized = true;
+    }
+
+    const posEl = document.getElementById('tr-pos-list');
+    if (posEl) {
+      const list = tr.positions || [];
+      if (!list.length) {
+        posEl.innerHTML =
+          '<div class="tr-empty">空仓等待中（出现「底部放量 / 洗盘重启」且流动性 ≥ $5万将自动买入）</div>';
+      } else {
+        posEl.innerHTML = list
+          .map((p) => {
+            const cls = p.unrealPnlUsd >= 0 ? 'up' : 'down';
+            const sign = p.unrealPnlUsd >= 0 ? '+' : '';
+            const st = p.tp1Hit ? '<span class="tr-tag tp1">已卖半保本</span>' : '';
+            return `<div class="tr-item">
+              <div class="tr-item-l">
+                <a class="tr-sym" href="${esc(p.gmgnUrl)}" target="_blank" rel="noopener">${esc(p.symbol)}</a>
+                <span class="tr-tag buy">${esc(p.signal)}</span>
+                ${st}
+                <span>本$${p.remainingCostUsd.toFixed(0)} · 买${fmtUsd(p.entryMarketCap)} → 现${fmtUsd(p.currentMarketCap)}</span>
+              </div>
+              <div class="tr-item-r">
+                <span class="tr-pnl ${cls}">${sign}$${p.unrealPnlUsd.toFixed(2)} (${sign}${p.unrealPnlPct.toFixed(1)}%)</span>
+                <button class="tr-close-btn" type="button" data-tr-close="${esc(p.id)}">平仓</button>
+              </div>
+            </div>`;
+          })
+          .join('');
+      }
+    }
+
+    const tradeEl = document.getElementById('tr-trade-list');
+    if (tradeEl) {
+      const trades = (tr.trades || []).slice(0, 8);
+      if (!trades.length) {
+        tradeEl.innerHTML = '<div class="tr-empty">暂无成交记录</div>';
+      } else {
+        tradeEl.innerHTML = trades
+          .map((t) => {
+            const d = new Date(Number(t.at));
+            const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            const isBuy = t.side === 'BUY';
+            let pnlHtml = `<span>$${Number(t.amountUsd || 0).toFixed(1)}</span>`;
+            if (!isBuy && t.pnlUsd != null) {
+              const cls = t.pnlUsd >= 0 ? 'up' : 'down';
+              const s = t.pnlUsd >= 0 ? '+' : '';
+              pnlHtml = `<span class="tr-pnl ${cls}">${s}$${Number(t.pnlUsd).toFixed(2)} (${s}${Number(t.pnlPct || 0).toFixed(1)}%)</span>`;
+            }
+            return `<div class="tr-item">
+              <div class="tr-item-l">
+                <span style="color:var(--text-3)">${hm}</span>
+                <span class="tr-tag ${isBuy ? 'buy' : 'sell'}">${isBuy ? '买' : '卖'}</span>
+                <b class="tr-sym">${esc(t.symbol)}</b>
+                <span style="color:var(--text-2)">${esc(t.reason)}</span>
+              </div>
+              <div class="tr-item-r">${pnlHtml}</div>
+            </div>`;
+          })
+          .join('');
+      }
+    }
+  }
+
   function renderSources(snap) {
     const proxyTag = document.getElementById('proxy-tag');
     if (proxyTag) {
       proxyTag.textContent = snap.proxy ? `代理 ${snap.proxy}` : snap.proxyChecked ? '直连' : '探测中…';
     }
+    renderHistory(snap);
+    renderTrader(snap.trader);
   }
 
   function renderChg(val) {
@@ -705,6 +847,121 @@
       document.title = state.origTitle;
     }
   });
+
+  const btnClearHistory = document.getElementById('btn-clear-history');
+  if (btnClearHistory) {
+    btnClearHistory.addEventListener('click', async () => {
+      try {
+        await fetch('/api/history', { method: 'DELETE' });
+        if (state.snapshot) {
+          state.snapshot.signalHistory = [];
+          renderHistory(state.snapshot);
+        }
+        showToast('已清空 24h 买点记录');
+      } catch {
+        showToast('清空失败');
+      }
+    });
+  }
+
+  // 自动交易面板交互
+  const btnTrToggle = document.getElementById('btn-tr-toggle');
+  if (btnTrToggle) {
+    btnTrToggle.addEventListener('click', async () => {
+      const next = btnTrToggle.getAttribute('data-on') !== 'true';
+      try {
+        const res = await fetch('/api/trader/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: next }),
+        });
+        const j = await res.json();
+        if (j.trader) renderTrader(j.trader);
+        showToast(next ? '已开启自动模拟交易' : '已暂停自动模拟交易');
+      } catch {
+        showToast('切换失败');
+      }
+    });
+  }
+
+  const btnTrReset = document.getElementById('btn-tr-reset');
+  if (btnTrReset) {
+    btnTrReset.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/trader/reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ initialBalanceUsd: 500 }),
+        });
+        const j = await res.json();
+        state.traderFormInitialized = false;
+        if (j.trader) renderTrader(j.trader);
+        showToast('模拟盘已重置为 $500');
+      } catch {
+        showToast('重置失败');
+      }
+    });
+  }
+
+  const btnTrFold = document.getElementById('btn-tr-fold');
+  const trBody = document.getElementById('tr-body');
+  if (btnTrFold && trBody) {
+    btnTrFold.addEventListener('click', () => {
+      const collapsed = trBody.classList.toggle('collapsed');
+      btnTrFold.textContent = collapsed ? '展开' : '收起';
+    });
+  }
+
+  let trCfgTimer = null;
+  const trCfgForm = document.getElementById('tr-cfg-form');
+  if (trCfgForm) {
+    trCfgForm.addEventListener('input', () => {
+      clearTimeout(trCfgTimer);
+      trCfgTimer = setTimeout(async () => {
+        const val = (id) => Number(document.getElementById(id)?.value);
+        try {
+          const res = await fetch('/api/trader/config', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              orderSizeUsd: val('tr-order'),
+              maxPositions: val('tr-maxpos'),
+              stopLossPct: val('tr-sl'),
+              tp1Pct: val('tr-tp1'),
+              trailingStopPct: val('tr-trail'),
+              dailyMaxLossUsd: val('tr-daily'),
+            }),
+          });
+          const j = await res.json();
+          if (j.trader) renderTrader(j.trader);
+          showToast('自动交易参数已保存');
+        } catch {
+          /* ignore */
+        }
+      }, 900);
+    });
+  }
+
+  const trPosList = document.getElementById('tr-pos-list');
+  if (trPosList) {
+    trPosList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-tr-close]');
+      if (!btn) return;
+      const id = btn.getAttribute('data-tr-close');
+      try {
+        const res = await fetch('/api/trader/close', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+        });
+        const j = await res.json();
+        if (j.trader) renderTrader(j.trader);
+        showToast('已手动平仓');
+      } catch {
+        showToast('平仓失败');
+      }
+    });
+  }
 
   updateAlertBtnUi();
 

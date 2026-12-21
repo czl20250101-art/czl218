@@ -1,5 +1,10 @@
 node_modules/
+.env
+.env.*
+!.env.example
 data/auth.json
 data/live-cache.json
 data/cloud-alert-state.json
+data/signal-history.json
+data/trader-state.json
 *.log

@@ -125,7 +125,10 @@ export class DualSourceEngine {
     this.gmgnMap = new Map();
     this.twitterLastMap = new Map(); // handle(lower) -> { lastTweetAt, fetchedAt }
     this.cacheFilePath = dataFilePath ? path.join(path.dirname(dataFilePath), 'live-cache.json') : null;
+    this.historyFilePath = dataFilePath ? path.join(path.dirname(dataFilePath), 'signal-history.json') : null;
+    this.signalHistory = [];
     this.loadLiveCache();
+    this.loadSignalHistory();
     this.proxy = null;
     this.proxyChecked = false;
 
@@ -204,6 +207,84 @@ export class DualSourceEngine {
     } catch {
       /* ignore */
     }
+  }
+
+  loadSignalHistory() {
+    if (!this.historyFilePath) return;
+    try {
+      if (!fs.existsSync(this.historyFilePath)) return;
+      const arr = JSON.parse(fs.readFileSync(this.historyFilePath, 'utf8'));
+      const cutoff = Date.now() - 24 * 3600 * 1000;
+      this.signalHistory = Array.isArray(arr) ? arr.filter((x) => x && Number(x.at) > cutoff) : [];
+    } catch {
+      this.signalHistory = [];
+    }
+  }
+
+  saveSignalHistory() {
+    if (!this.historyFilePath) return;
+    try {
+      const cutoff = Date.now() - 24 * 3600 * 1000;
+      this.signalHistory = this.signalHistory.filter((x) => x && Number(x.at) > cutoff).slice(0, 60);
+      fs.writeFileSync(this.historyFilePath, JSON.stringify(this.signalHistory, null, 2), 'utf8');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  clearSignalHistory() {
+    this.signalHistory = [];
+    this.saveSignalHistory();
+  }
+
+  recordBuySignals(rows) {
+    const now = Date.now();
+    const COOLDOWN_MS = 60 * 60 * 1000;
+    let changed = false;
+
+    const prevLen = this.signalHistory.length;
+    const cutoff = now - 24 * 3600 * 1000;
+    this.signalHistory = this.signalHistory.filter((x) => x && Number(x.at) > cutoff);
+    if (this.signalHistory.length !== prevLen) changed = true;
+
+    for (const r of rows) {
+      if (!r.allLivePass) continue;
+      const turn = r.marketCap > 0 && r.volume24h != null ? (r.volume24h / r.marketCap) * 100 : null;
+      const volR = r.volume7d > 0 && r.volume24h != null ? r.volume24h / (r.volume7d / 7) : null;
+      const c1 = r.change1h;
+      const c6 = r.change6h;
+      const c24 = r.change24h;
+      if ((turn >= 35 && c24 <= -5 && c1 < 0) || (c24 <= -20 && volR >= 1.5)) continue;
+      if ((c24 != null && c24 >= 100) || (c1 != null && c1 >= 35)) continue;
+
+      let label = null;
+      if (volR != null && volR >= 1.8 && turn != null && turn >= 15 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (c24 == null || (c24 >= 0 && c24 < 80))) {
+        label = '底部放量';
+      } else if (turn != null && turn >= 40 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (r.smartWallets || 0) >= 50) {
+        label = '洗盘重启';
+      }
+      if (!label) continue;
+
+      const recentSame = this.signalHistory.find(
+        (h) => h.address === r.address && h.label === label && now - Number(h.at) < COOLDOWN_MS
+      );
+      if (recentSame) continue;
+
+      this.signalHistory.unshift({
+        at: now,
+        address: r.address,
+        symbol: r.symbol,
+        label,
+        marketCap: r.marketCap,
+        change1h: c1,
+        volumeRatio: volR != null ? Number(volR.toFixed(2)) : null,
+        turnoverRate: turn != null ? Number(turn.toFixed(1)) : null,
+        gmgnUrl: r.links?.gmgn || `https://gmgn.ai/sol/token/${r.address}`,
+      });
+      changed = true;
+    }
+
+    if (changed) this.saveSignalHistory();
   }
 
   loadAuth() {
@@ -947,6 +1028,8 @@ export class DualSourceEngine {
       };
     });
 
+    this.recordBuySignals(rows);
+
     return {
       serverTime: new Date().toISOString(),
       proxy: getProxy() || this.proxy || null,
@@ -954,6 +1037,7 @@ export class DualSourceEngine {
       auth: this.getAuthStatus(),
       thresholds: this.thresholds,
       sources: this.status,
+      signalHistory: this.signalHistory,
       rows,
     };
   }

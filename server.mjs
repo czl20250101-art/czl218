@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { DualSourceEngine } from './src/sources.mjs';
+import { AutoTrader } from './src/trader.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -32,6 +33,7 @@ const MIME = {
 
 const seedData = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
 const engine = new DualSourceEngine(seedData, DATA_FILE, AUTH_FILE);
+const trader = new AutoTrader(ROOT, path.join(ROOT, 'data', 'trader-state.json'));
 
 let cloudSyncTimer = null;
 let cloudSyncRunning = false;
@@ -111,7 +113,35 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   if (p === '/api/snapshot') {
-    return sendJson(res, 200, engine.getSnapshot());
+    const snap = engine.getSnapshot();
+    return sendJson(res, 200, { ...snap, trader: trader.getPublicState() });
+  }
+
+  if (p === '/api/trader/config' && (req.method === 'PUT' || req.method === 'POST')) {
+    try {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, { ok: true, trader: trader.updateConfig(body) });
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e.message });
+    }
+  }
+
+  if (p === '/api/trader/reset' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, { ok: true, trader: trader.resetPaper(body?.initialBalanceUsd) });
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e.message });
+    }
+  }
+
+  if (p === '/api/trader/close' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, { ok: true, trader: trader.manualClose(body?.id) });
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e.message });
+    }
   }
 
   if (p === '/api/health') {
@@ -159,6 +189,11 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, engine.getSnapshot());
   }
 
+  if (p === '/api/history' && (req.method === 'DELETE' || req.method === 'POST')) {
+    engine.clearSignalHistory();
+    return sendJson(res, 200, { ok: true, signalHistory: [] });
+  }
+
   if (p === '/api/scan' && (req.method === 'POST' || req.method === 'GET')) {
     const syncWait = url.searchParams.get('wait') === '1';
     if (syncWait) {
@@ -197,6 +232,14 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`[server] Solana 代币筛选工作台 V2 已启动: http://${HOST}:${PORT}`);
   engine.init().catch((e) => console.error('[server] 初始化失败:', e));
+  // 每 5 秒驱动一次自动交易引擎（止盈止损盯盘 + 买点自动开仓）
+  setInterval(() => {
+    try {
+      trader.onSnapshot(engine.getSnapshot());
+    } catch (e) {
+      console.error('[trader] 巡检异常:', e?.message || e);
+    }
+  }, 5000);
 });
 
 process.on('unhandledRejection', (e) => {

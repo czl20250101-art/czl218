@@ -95,6 +95,69 @@
       </form>
     </section>
 
+    <!-- 24小时买点提醒历史记录条 -->
+    <section class="history-bar" id="history-bar" aria-label="24小时买点提醒记录">
+      <div class="hb-left">
+        <span class="hb-title">24h 买点记录</span>
+        <div class="hb-list" id="history-list">
+          <span class="hb-empty">暂无（触发「底部放量 / 洗盘重启」将自动留存 24 小时，方便次日回看）</span>
+        </div>
+      </div>
+      <button class="hb-clear" id="btn-clear-history" type="button" style="display:none">清空</button>
+    </section>
+
+    <!-- 自动交易引擎面板（默认安全模拟盘） -->
+    <section class="trader-panel" id="trader-panel" aria-label="自动交易引擎">
+      <div class="tr-head">
+        <div class="tr-left">
+          <span class="tr-mode-badge" id="tr-mode-badge">模拟盘 · 0风险</span>
+          <button class="tr-switch" id="btn-tr-toggle" type="button" data-on="true">
+            <span class="tr-dot"></span>
+            <span id="tr-toggle-text">自动交易运行中</span>
+          </button>
+          <div class="tr-stats">
+            <span>总资产 <b id="tr-equity">$500.00</b></span>
+            <span class="dot-sep">·</span>
+            <span>可用 <b id="tr-cash">$500.00</b></span>
+            <span class="dot-sep">·</span>
+            <span>总盈亏 <b id="tr-pnl">$0.00 (0.0%)</b></span>
+            <span class="dot-sep">·</span>
+            <span>胜率 <b id="tr-winrate">—</b></span>
+            <span class="dot-sep">·</span>
+            <span>持仓 <b id="tr-pos-cnt">0/3</b></span>
+            <span class="tr-halt-tag" id="tr-halt-tag" style="display:none">⚠️ 今日已熔断</span>
+          </div>
+        </div>
+        <div class="tr-actions">
+          <button class="tr-btn" id="btn-tr-reset" type="button" title="清空持仓和记录，恢复 $500 模拟本金">重置 $500</button>
+          <button class="tr-btn" id="btn-tr-fold" type="button">收起</button>
+        </div>
+      </div>
+
+      <div class="tr-body" id="tr-body">
+        <div class="tr-cfg-row" id="tr-cfg-form">
+          <label class="tr-fld"><span>单笔</span><input type="number" id="tr-order" min="10" step="10" /><em>$</em></label>
+          <label class="tr-fld"><span>最大持仓</span><input type="number" id="tr-maxpos" min="1" max="10" step="1" /><em>个</em></label>
+          <label class="tr-fld"><span>止损</span><input type="number" id="tr-sl" min="3" max="60" step="1" /><em>%</em></label>
+          <label class="tr-fld"><span>TP1卖半</span><input type="number" id="tr-tp1" min="10" max="300" step="5" /><em>%</em></label>
+          <label class="tr-fld"><span>回撤止盈</span><input type="number" id="tr-trail" min="5" max="50" step="1" /><em>%</em></label>
+          <label class="tr-fld"><span>日亏熔断</span><input type="number" id="tr-daily" min="10" step="10" /><em>$</em></label>
+          <span class="tr-note">含 3% 真实模拟滑点/税费 · 买卖实时推微信 · 改完自动生效</span>
+        </div>
+
+        <div class="tr-grid">
+          <div class="tr-col">
+            <div class="tr-sub">当前持仓</div>
+            <div class="tr-list" id="tr-pos-list"><div class="tr-empty">空仓等待中（出现「底部放量 / 洗盘重启」且流动性 ≥ $5万将自动买入）</div></div>
+          </div>
+          <div class="tr-col">
+            <div class="tr-sub">最近成交</div>
+            <div class="tr-list" id="tr-trade-list"><div class="tr-empty">暂无成交记录</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- 筛选分组与搜索条 -->
     <section class="control-bar">
       <div class="filter-pills" id="filter-tabs" role="tablist">
