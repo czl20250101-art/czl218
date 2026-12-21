@@ -2,8 +2,8 @@ name: Solana 买点云端巡检与微信提醒
 
 on:
   schedule:
-    # 每 10 分钟自动在云端扫描一次（电脑关机也会 24 小时运行）
-    - cron: '*/10 * * * *'
+    # 每 5 分钟自动在云端扫描一次（公开仓库无限免费，电脑关机也会 24 小时运行）
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       send_test:
