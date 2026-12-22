@@ -17,7 +17,25 @@
     origTitle: document.title,
     audioCtx: null,
     traderFormInitialized: false,
+    favorites: new Set(
+      (() => {
+        try {
+          const raw = JSON.parse(localStorage.getItem('sol_screener_favorites') || '[]');
+          return Array.isArray(raw) ? raw.filter(Boolean) : [];
+        } catch {
+          return [];
+        }
+      })()
+    ),
   };
+
+  function saveFavorites() {
+    try {
+      localStorage.setItem('sol_screener_favorites', JSON.stringify([...state.favorites]));
+    } catch {
+      /* ignore */
+    }
+  }
 
   const AVATARS = [
     ['#eef2ff', '#4f46e5'],
@@ -584,14 +602,16 @@
     document.getElementById('sum-vol').textContent = fmtUsd(totalVol);
     document.getElementById('sum-liq').textContent = fmtUsd(totalLiq);
 
-    document.getElementById('cnt-all').textContent = evaluated.length;
-    document.getElementById('cnt-live_pass').textContent = livePassCount;
-    document.getElementById('cnt-passed').textContent = evaluated.filter((r) => r.allLivePass && r.overall === 'passed').length;
+    const favCount = evaluated.filter((r) => state.favorites.has(r.address)).length;
+    const cntLiveEl = document.getElementById('cnt-live_pass');
+    const cntFavEl = document.getElementById('cnt-favorites');
+    if (cntLiveEl) cntLiveEl.textContent = livePassCount;
+    if (cntFavEl) cntFavEl.textContent = favCount;
 
     const q = state.search.trim().toLowerCase();
     const list = evaluated.filter((r) => {
       if (state.filter === 'live_pass' && !r.allLivePass) return false;
-      if (state.filter === 'passed' && !(r.allLivePass && r.overall === 'passed')) return false;
+      if (state.filter === 'favorites' && !state.favorites.has(r.address)) return false;
       if (q && !`${r.symbol} ${r.name} ${r.address}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -611,7 +631,10 @@
 
     const stack = document.getElementById('rows-stack');
     if (!list.length) {
-      stack.innerHTML = `<div class="empty-row">当前阈值下没有完全符合全部指标的代币（已自动隐藏 ${evaluated.length} 个未达标代币）。您可以在上方调宽指标阈值，或点击「查看全部（含未达标）」对比查看。</div>`;
+      stack.innerHTML =
+        state.filter === 'favorites'
+          ? `<div class="empty-row">暂无自选代币，点击「仅看符合指标」中代币名称前的 ☆ 五角星即可加入自选。</div>`
+          : `<div class="empty-row">当前阈值下没有完全符合全部指标的代币（已自动隐藏 ${evaluated.length} 个未达标代币），您可以在上方适当调宽指标阈值。</div>`;
       return;
     }
 
@@ -639,9 +662,13 @@
           ? `最新发帖：${r.twitter.lastTweetAt.slice(0, 16).replace('T', ' ')} UTC（点击打开推特）`
           : '点击打开推特查看最新动态（配置 TWITTERAPI_IO_KEY 后自动显示最新发帖时间）';
 
+        const isFav = state.favorites.has(r.address);
         return `<article class="token-row${r.allLivePass ? ' all-pass' : ''}">
           <div class="row-main row-grid">
             <div class="tk-cell">
+              <button class="tk-star-btn${isFav ? ' is-fav' : ''}" type="button" data-fav="${esc(r.address)}" data-sym="${esc(r.symbol)}" title="${isFav ? '移出自选' : '加入自选'}" aria-label="${isFav ? '移出自选' : '加入自选'}" aria-pressed="${isFav ? 'true' : 'false'}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.93 5.94 6.56.95-4.75 4.63 1.12 6.53L12 17.46 6.14 20.55l1.12-6.53-4.75-4.63 6.56-.95L12 2.5z"/></svg>
+              </button>
               <span class="tk-sym" title="${esc(r.name)}">${esc(r.symbol)}</span>
               <button class="tk-copy-btn" type="button" data-copy="${esc(r.address)}" title="点击复制完整合约：${esc(r.address)}">复制</button>
               ${r.signal ? `<span class="sig-badge ${r.signal.cls}" title="${esc(r.signal.tip)}">${esc(r.signal.label)}</span>` : ''}
@@ -831,6 +858,21 @@
   });
 
   document.getElementById('rows-stack').addEventListener('click', (e) => {
+    const favBtn = e.target.closest('[data-fav]');
+    if (favBtn) {
+      const addr = favBtn.getAttribute('data-fav');
+      const sym = favBtn.getAttribute('data-sym') || '';
+      if (state.favorites.has(addr)) {
+        state.favorites.delete(addr);
+        showToast(`已移出自选：${sym}`);
+      } else {
+        state.favorites.add(addr);
+        showToast(`已加入自选：${sym}`);
+      }
+      saveFavorites();
+      renderList();
+      return;
+    }
     const btn = e.target.closest('[data-copy]');
     if (!btn) return;
     const addr = btn.getAttribute('data-copy');

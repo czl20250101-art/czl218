@@ -162,8 +162,10 @@
     <section class="control-bar">
       <div class="filter-pills" id="filter-tabs" role="tablist">
         <button class="f-pill active" data-filter="live_pass" type="button">仅看符合指标 <span class="f-cnt" id="cnt-live_pass">0</span></button>
-        <button class="f-pill" data-filter="passed" type="button">符合+社交通过 <span class="f-cnt" id="cnt-passed">0</span></button>
-        <button class="f-pill" data-filter="all" type="button">查看全部（含未达标） <span class="f-cnt" id="cnt-all">0</span></button>
+        <button class="f-pill f-pill-fav" data-filter="favorites" type="button">
+          <svg class="tab-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.93 5.94 6.56.95-4.75 4.63 1.12 6.53L12 17.46 6.14 20.55l1.12-6.53-4.75-4.63 6.56-.95L12 2.5z"/></svg>
+          自选 <span class="f-cnt" id="cnt-favorites">0</span>
+        </button>
       </div>
 
       <div class="control-right">

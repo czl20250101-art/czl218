@@ -553,7 +553,7 @@ html, body {
 .row-grid {
   display: grid;
   grid-template-columns:
-    minmax(162px, 1.48fr)   /* 代币 + 复制 + 信号 */
+    minmax(182px, 1.58fr)   /* 自选星 + 代币 + 复制 + 信号 */
     minmax(76px, 0.72fr)    /* 价格 */
     minmax(74px, 0.68fr)    /* 市值 */
     minmax(50px, 0.44fr)    /* 5m */
@@ -1188,12 +1188,65 @@ html, body {
   padding: 7px 12px;
 }
 
-/* 代币主列（币名与复制按钮同一行） */
+/* 代币主列（五角星、币名与复制按钮同一行） */
 .tk-cell {
   display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
+}
+
+.tab-star {
+  width: 13px;
+  height: 13px;
+  fill: #f59e0b;
+  stroke: #f59e0b;
+  stroke-width: 1.5;
+  flex-shrink: 0;
+}
+
+.f-pill.active .tab-star {
+  fill: #fde047;
+  stroke: #fde047;
+}
+
+.tk-star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  border-radius: 4px;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.tk-star-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: #cbd5e1;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  transition: fill 0.14s ease, stroke 0.14s ease;
+}
+
+.tk-star-btn:hover {
+  background: #fffbeb;
+  transform: scale(1.1);
+}
+
+.tk-star-btn:hover svg {
+  stroke: #f59e0b;
+}
+
+.tk-star-btn.is-fav svg {
+  fill: #f59e0b;
+  stroke: #f59e0b;
 }
 
 .tk-copy-btn {
