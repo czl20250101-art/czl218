@@ -38,6 +38,8 @@
 html, body {
   margin: 0;
   padding: 0;
+  height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
@@ -46,12 +48,16 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+body {
+  display: flex;
+  flex-direction: column;
+}
+
 /* ── 顶部吸顶栏 ── */
 .topbar {
-  position: sticky;
-  top: 0;
+  flex-shrink: 0;
   z-index: 30;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
@@ -60,7 +66,7 @@ html, body {
 .topbar-inner {
   max-width: 1460px;
   margin: 0 auto;
-  padding: 10px 24px;
+  padding: 6px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -285,28 +291,42 @@ html, body {
 
 /* ── 主内容区 ── */
 .page {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   max-width: 1460px;
   margin: 0 auto;
-  padding: 18px 24px 48px;
+  padding: 8px 24px 10px;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ── 最上方：横向可编辑筛选指标面板 ── */
 .threshold-panel {
+  flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 14px 18px 16px;
-  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.05);
-  margin-bottom: 16px;
+  border-radius: 12px;
+  padding: 7px 14px 8px;
+  box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.05);
+  margin-bottom: 6px;
+}
+
+.threshold-panel.collapsed .tp-head {
+  margin-bottom: 0;
+}
+
+.threshold-panel.collapsed .tp-grid {
+  display: none;
 }
 
 .tp-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .tp-title {
@@ -345,14 +365,14 @@ html, body {
 }
 
 .btn-save {
-  height: 30px;
-  padding: 0 13px;
+  height: 26px;
+  padding: 0 11px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--text);
   color: #fff;
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.15s;
@@ -363,14 +383,14 @@ html, body {
 }
 
 .btn-reset {
-  height: 30px;
-  padding: 0 11px;
+  height: 26px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface);
   color: var(--text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -383,17 +403,17 @@ html, body {
 .tp-grid {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 9px;
+  gap: 8px;
 }
 
 .tp-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 
 .tp-field span {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-2);
 }
@@ -401,9 +421,9 @@ html, body {
 .tp-input {
   display: flex;
   align-items: center;
-  height: 34px;
-  padding: 0 9px;
-  border-radius: 9px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
   background: var(--subtle);
   border: 1px solid var(--border);
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
@@ -442,12 +462,13 @@ html, body {
 
 /* ── 控制条 ── */
 .control-bar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .filter-pills {
@@ -546,8 +567,11 @@ html, body {
 
 /* ── 核心 13 列网格对齐规范（顶部排序栏与每一行严格共用） ── */
 .list-wrap {
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  overflow-x: auto;
+  overflow: auto;
+  padding-bottom: 16px;
 }
 
 .row-grid {
@@ -654,13 +678,14 @@ html, body {
 
 /* ── 24h 买点提醒历史记录条 ── */
 .history-bar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 14px;
-  margin-bottom: 12px;
-  border-radius: 12px;
+  padding: 5px 12px;
+  margin-bottom: 6px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
   box-shadow: 0 1px 4px -2px rgba(15, 23, 42, 0.04);
@@ -767,11 +792,12 @@ html, body {
 
 /* ── 自动交易引擎面板 ── */
 .trader-panel {
+  flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 10px 14px;
-  margin-bottom: 14px;
+  border-radius: 10px;
+  padding: 6px 12px;
+  margin-bottom: 6px;
   box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.05);
 }
 
@@ -1088,13 +1114,17 @@ html, body {
   border: 1px solid #fde047;
 }
 
-/* 顶部指标排序栏 */
+/* 顶部指标排序栏（滚动时固定吸顶不动） */
 .sort-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   padding: 6px 10px;
   margin-bottom: 4px;
   border-radius: 8px;
   background: #e9eef6;
   border: 1px solid #dde4f0;
+  box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.08);
 }
 
 .sh-label {

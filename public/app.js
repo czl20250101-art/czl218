@@ -998,6 +998,26 @@
     });
   }
 
+  // 筛选指标面板收起/展开（记忆状态）
+  const btnFoldTh = document.getElementById('btn-fold-th');
+  const thPanel = document.getElementById('threshold-panel');
+  if (btnFoldTh && thPanel) {
+    const savedCollapsed = localStorage.getItem('sol_th_collapsed') === '1';
+    if (savedCollapsed) {
+      thPanel.classList.add('collapsed');
+      btnFoldTh.textContent = '展开';
+    }
+    btnFoldTh.addEventListener('click', () => {
+      const collapsed = thPanel.classList.toggle('collapsed');
+      btnFoldTh.textContent = collapsed ? '展开' : '收起';
+      try {
+        localStorage.setItem('sol_th_collapsed', collapsed ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+    });
+  }
+
   let trCfgTimer = null;
   const trCfgForm = document.getElementById('tr-cfg-form');
   if (trCfgForm) {
