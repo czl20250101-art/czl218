@@ -202,7 +202,16 @@ export class AutoTrader {
     ) {
       return { label: '底部放量', icon: '🔥', volR, turn };
     }
-    if (turn != null && turn >= 40 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (r.smartWallets || 0) >= 50) {
+    if (
+      turn != null &&
+      turn >= 40 &&
+      c1 != null &&
+      c1 >= 3 &&
+      c6 != null &&
+      c6 > 0 &&
+      (c24 == null || c24 >= -15) &&
+      (r.smartWallets || 0) >= 50
+    ) {
       return { label: '洗盘重启', icon: '🚀', volR, turn };
     }
     return null;

@@ -231,7 +231,17 @@ function evaluateBuySignal(r, T) {
     age: r.ageDays != null ? T.minAgeDays == null || r.ageDays >= T.minAgeDays : null,
     holders: r.holders != null ? T.minHolders == null || r.holders >= T.minHolders : null,
     volume24h: r.volume24h != null ? T.minVolume24hUsd == null || r.volume24h >= T.minVolume24hUsd : null,
-    volume7d: r.volume7d != null ? T.minVolume7dUsd == null || r.volume7d >= T.minVolume7dUsd : null,
+    volume7d:
+      r.volume7d != null
+        ? T.minVolume7dUsd == null ||
+          r.volume7d >= T.minVolume7dUsd ||
+          (r.volume24h != null &&
+            r.volume24h >= 30000 &&
+            r.volume7d >= 40000 &&
+            r.change1h != null &&
+            r.change1h >= 20 &&
+            r.volume24h / (r.volume7d / 7) >= 1.8)
+        : null,
     tax:
       r.buyTax != null || r.sellTax != null
         ? T.maxTaxRate == null || Math.max(r.buyTax || 0, r.sellTax || 0) <= T.maxTaxRate
@@ -263,11 +273,12 @@ function evaluateBuySignal(r, T) {
   const c6h = r.change6h;
   const c24h = r.change24h;
 
-  // 排除放量阴跌与短线过热
+  // 排除放量阴跌
   if ((turnoverRate >= 35 && c24h <= -5 && c1h < 0) || (c24h <= -20 && volumeRatio >= 1.5)) return null;
-  if ((c24h != null && c24h >= 100) || (c1h != null && c1h >= 35)) return null;
+  const isOverheated = (c24h != null && c24h >= 100) || (c1h != null && c1h >= 35);
 
   if (
+    !isOverheated &&
     volumeRatio != null &&
     volumeRatio >= 1.8 &&
     turnoverRate != null &&
@@ -278,19 +289,33 @@ function evaluateBuySignal(r, T) {
     c6h > 0 &&
     (c24h == null || (c24h >= 0 && c24h < 80))
   ) {
-    return { label: '底部放量', icon: '🔥', turnoverRate, volumeRatio };
+    return { label: '底部放量', icon: '🔥', turnoverRate, volumeRatio, watchOnly: false };
   }
 
   if (
+    !isOverheated &&
     turnoverRate != null &&
     turnoverRate >= 40 &&
     c1h != null &&
     c1h >= 3 &&
     c6h != null &&
     c6h > 0 &&
+    (c24h == null || c24h >= -15) &&
     (r.smartWallets || 0) >= 50
   ) {
-    return { label: '洗盘重启', icon: '🚀', turnoverRate, volumeRatio };
+    return { label: '洗盘重启', icon: '🚀', turnoverRate, volumeRatio, watchOnly: false };
+  }
+
+  if (
+    c1h != null &&
+    c1h >= 20 &&
+    volumeRatio != null &&
+    volumeRatio >= 1.8 &&
+    turnoverRate != null &&
+    turnoverRate >= 5 &&
+    (c24h == null || c24h <= 120)
+  ) {
+    return { label: '异动起爆', icon: '⚡', turnoverRate, volumeRatio, watchOnly: true };
   }
 
   return null;
@@ -401,16 +426,20 @@ async function main() {
   const bjTime = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ');
   const title =
     toNotify.length === 1
-      ? `${toNotify[0].sig.icon} ${toNotify[0].sig.label}：${toNotify[0].row.symbol} (${fmtWan(toNotify[0].row.marketCap)})`
-      : `🔔 Solana 发现 ${toNotify.length} 个买点信号 (${toNotify.map((x) => x.row.symbol).join(', ')})`;
+      ? `${toNotify[0].sig.icon} ${toNotify[0].sig.watchOnly ? '异动加自选' : toNotify[0].sig.label}：${toNotify[0].row.symbol} (${fmtWan(toNotify[0].row.marketCap)})`
+      : `🔔 Solana 发现 ${toNotify.length} 个买点/异动信号 (${toNotify.map((x) => x.row.symbol).join(', ')})`;
 
   const blocks = toNotify.map(({ row, sig }) => {
     const c1 = row.change1h != null ? `${row.change1h > 0 ? '+' : ''}${row.change1h.toFixed(1)}%` : '—';
     const c6 = row.change6h != null ? `${row.change6h > 0 ? '+' : ''}${row.change6h.toFixed(1)}%` : '—';
     const c24 = row.change24h != null ? `${row.change24h > 0 ? '+' : ''}${row.change24h.toFixed(1)}%` : '—';
     const top10 = row.top10HolderRate != null ? `${(row.top10HolderRate * 100).toFixed(1)}%` : '—';
+    const hint = sig.watchOnly
+      ? `- **操作建议**：首波大阳线异动，建议**先加自选观察**，等回踩企稳或放量确认再出手（自动交易不追高）`
+      : null;
     return [
-      `### ${sig.icon} ${row.symbol}（${sig.label}）`,
+      `### ${sig.icon} ${row.symbol}（${sig.watchOnly ? '异动起爆 · 加自选' : sig.label}）`,
+      hint,
       `- **市值**：${fmtWan(row.marketCap)} ｜ **发布**：${row.ageDays} 天 ｜ **持币**：${row.holders}`,
       `- **涨跌**：1h **${c1}** ｜ 6h ${c6} ｜ 24h ${c24}`,
       `- **量能**：换手 **${sig.turnoverRate.toFixed(1)}%** ｜ 量比 **${sig.volumeRatio.toFixed(2)}x**`,
@@ -418,7 +447,9 @@ async function main() {
       `- **筹码**：聪明钱 ${row.smartWallets ?? '—'} ｜ 浏览 ${row.visitingCount ?? '—'} 人 ｜ Top10 ${top10} ｜ 发币 ${row.creatorCreatedCount}`,
       `- **合约**：\`${row.address}\``,
       `- **直达**：[打开 GMGN](https://gmgn.ai/sol/token/${row.address}) ｜ [打开 DexScreener](https://dexscreener.com/solana/${String(row.pairId).toLowerCase()})`,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
   });
 
   const md = `> 巡检时间：${bjTime}（北京时间）\n\n` + blocks.join('\n\n---\n\n');

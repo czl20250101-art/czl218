@@ -255,13 +255,15 @@ export class DualSourceEngine {
       const c6 = r.change6h;
       const c24 = r.change24h;
       if ((turn >= 35 && c24 <= -5 && c1 < 0) || (c24 <= -20 && volR >= 1.5)) continue;
-      if ((c24 != null && c24 >= 100) || (c1 != null && c1 >= 35)) continue;
+      const isOverheated = (c24 != null && c24 >= 100) || (c1 != null && c1 >= 35);
 
       let label = null;
-      if (volR != null && volR >= 1.8 && turn != null && turn >= 15 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (c24 == null || (c24 >= 0 && c24 < 80))) {
+      if (!isOverheated && volR != null && volR >= 1.8 && turn != null && turn >= 15 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (c24 == null || (c24 >= 0 && c24 < 80))) {
         label = '底部放量';
-      } else if (turn != null && turn >= 40 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (r.smartWallets || 0) >= 50) {
+      } else if (!isOverheated && turn != null && turn >= 40 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (c24 == null || c24 >= -15) && (r.smartWallets || 0) >= 50) {
         label = '洗盘重启';
+      } else if (c1 != null && c1 >= 20 && volR != null && volR >= 1.8 && turn != null && turn >= 5 && (c24 == null || c24 <= 120)) {
+        label = '异动起爆';
       }
       if (!label) continue;
 
@@ -949,7 +951,17 @@ export class DualSourceEngine {
         age: ageDays != null ? T.minAgeDays == null || ageDays >= T.minAgeDays : null,
         holders: holders != null ? T.minHolders == null || holders >= T.minHolders : null,
         volume24h: volume24h != null ? T.minVolume24hUsd == null || volume24h >= T.minVolume24hUsd : null,
-        volume7d: volume7d != null ? T.minVolume7dUsd == null || volume7d >= T.minVolume7dUsd : null,
+        volume7d:
+          volume7d != null
+            ? T.minVolume7dUsd == null ||
+              volume7d >= T.minVolume7dUsd ||
+              (volume24h != null &&
+                volume24h >= 30000 &&
+                volume7d >= 40000 &&
+                change1h != null &&
+                change1h >= 20 &&
+                volume24h / (volume7d / 7) >= 1.8)
+            : null,
         tax:
           buyTax != null || sellTax != null
             ? T.maxTaxRate == null || Math.max(buyTax || 0, sellTax || 0) <= T.maxTaxRate

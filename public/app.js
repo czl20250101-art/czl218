@@ -194,14 +194,18 @@
     const now = Date.now();
     const COOLDOWN_MS = 30 * 60 * 1000;
     const hits = evaluatedRows.filter(
-      (r) => r.allLivePass && r.signal && (r.signal.label === '底部放量' || r.signal.label === '洗盘重启')
+      (r) =>
+        r.allLivePass &&
+        r.signal &&
+        (r.signal.label === '底部放量' || r.signal.label === '洗盘重启' || r.signal.label === '异动起爆')
     );
     for (const r of hits) {
       const prev = state.alertedMap.get(r.address);
       if (prev && prev.label === r.signal.label && now - prev.at < COOLDOWN_MS) continue;
       state.alertedMap.set(r.address, { label: r.signal.label, at: now });
-      const icon = r.signal.label === '底部放量' ? '🔥' : '🚀';
-      const title = `${icon} ${r.signal.label}：${r.symbol}`;
+      const icon = r.signal.label === '底部放量' ? '🔥' : r.signal.label === '洗盘重启' ? '🚀' : '⚡';
+      const title =
+        r.signal.label === '异动起爆' ? `${icon} 异动加自选：${r.symbol}` : `${icon} ${r.signal.label}：${r.symbol}`;
       const chg1h = r.change1h != null ? `${r.change1h > 0 ? '+' : ''}${Number(r.change1h).toFixed(1)}%` : '—';
       const volr = r.volumeRatio != null ? `${r.volumeRatio.toFixed(1)}x` : '—';
       const turn = r.turnoverRate != null ? `${r.turnoverRate.toFixed(1)}%` : '—';
@@ -220,7 +224,17 @@
       age: r.ageDays != null ? T.minAgeDays == null || r.ageDays >= T.minAgeDays : null,
       holders: r.holders != null ? T.minHolders == null || r.holders >= T.minHolders : null,
       volume24h: r.volume24h != null ? T.minVolume24hUsd == null || r.volume24h >= T.minVolume24hUsd : null,
-      volume7d: r.volume7d != null ? T.minVolume7dUsd == null || r.volume7d >= T.minVolume7dUsd : null,
+      volume7d:
+        r.volume7d != null
+          ? T.minVolume7dUsd == null ||
+            r.volume7d >= T.minVolume7dUsd ||
+            (r.volume24h != null &&
+              r.volume24h >= 30000 &&
+              r.volume7d >= 40000 &&
+              r.change1h != null &&
+              Number(r.change1h) >= 20 &&
+              Number(r.volume24h) / (Number(r.volume7d) / 7) >= 1.8)
+          : null,
       tax:
         r.buyTax != null || r.sellTax != null
           ? T.maxTaxRate == null || Math.max(r.buyTax || 0, r.sellTax || 0) <= T.maxTaxRate
@@ -276,14 +290,14 @@
     const detailStr = detailParts.join(' · ');
 
     let signal = null;
+    const isOverheated = (c24h != null && c24h >= 100) || (c1h != null && c1h >= 35);
     if (
       (turnoverRate != null && turnoverRate >= 35 && c24h != null && c24h <= -5 && c1h != null && c1h < 0) ||
       (c24h != null && c24h <= -20 && volumeRatio != null && volumeRatio >= 1.5)
     ) {
       signal = { label: '放量阴跌', cls: 'sig-dump', tip: `⚠️ 高换手下跌，疑似派发/刷量阴跌（${detailStr}）` };
-    } else if ((c24h != null && c24h >= 100) || (c1h != null && c1h >= 35)) {
-      signal = { label: '短线过热', cls: 'sig-hot', tip: `⚠️ 短线涨幅过大，谨防追高接盘（${detailStr}）` };
     } else if (
+      !isOverheated &&
       volumeRatio != null &&
       volumeRatio >= 1.8 &&
       turnoverRate != null &&
@@ -296,15 +310,33 @@
     ) {
       signal = { label: '底部放量', cls: 'sig-fire', tip: `🔥 底部放量首波启动且未过热，重点观察买点（${detailStr}）` };
     } else if (
+      !isOverheated &&
       turnoverRate != null &&
       turnoverRate >= 40 &&
       c1h != null &&
       c1h >= 3 &&
       c6h != null &&
       c6h > 0 &&
+      (c24h == null || c24h >= -15) &&
       (Number(r.smartWallets) || 0) >= 50
     ) {
       signal = { label: '洗盘重启', cls: 'sig-rocket', tip: `🚀 高换手强势重启，右侧顺势观察（${detailStr}）` };
+    } else if (
+      c1h != null &&
+      c1h >= 20 &&
+      volumeRatio != null &&
+      volumeRatio >= 1.8 &&
+      turnoverRate != null &&
+      turnoverRate >= 5 &&
+      (c24h == null || c24h <= 120)
+    ) {
+      signal = {
+        label: '异动起爆',
+        cls: 'sig-surge',
+        tip: `⚡ 首波大阳线放量异动，建议先加自选观察，等回踩走稳再买（${detailStr}）`,
+      };
+    } else if (isOverheated) {
+      signal = { label: '短线过热', cls: 'sig-hot', tip: `⚠️ 短线涨幅过大，谨防追高接盘（${detailStr}）` };
     } else if (
       drawdown7dPct != null &&
       drawdown7dPct <= -30 &&
@@ -366,7 +398,7 @@
     if (!listEl) return;
     const hist = snap.signalHistory || [];
     if (!hist.length) {
-      listEl.innerHTML = '<span class="hb-empty">暂无（触发「底部放量 / 洗盘重启」将自动留存 24 小时，方便次日回看）</span>';
+      listEl.innerHTML = '<span class="hb-empty">暂无（触发「底部放量 / 洗盘重启 / 异动起爆」将自动留存 24 小时，方便次日回看）</span>';
       if (clearBtn) clearBtn.style.display = 'none';
       return;
     }
@@ -378,7 +410,9 @@
         const d = new Date(Number(h.at));
         const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
         const isFire = h.label === '底部放量';
-        const icon = isFire ? '🔥' : '🚀';
+        const isSurge = h.label === '异动起爆';
+        const icon = isFire ? '🔥' : isSurge ? '⚡' : '🚀';
+        const chipCls = isFire ? 'fire' : isSurge ? 'surge' : 'rocket';
         const live = liveMap.get(h.address);
         let deltaHtml = '';
         if (live?.marketCap != null && h.marketCap > 0) {
@@ -387,7 +421,7 @@
           deltaHtml = ` <span class="hb-delta ${cls}">→ 现${fmtUsd(live.marketCap)} (${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%)</span>`;
         }
         const tip = `触发时间：${d.toLocaleString('zh-CN')} · ${h.label} · 触发市值 ${fmtUsd(h.marketCap)} · 量比 ${h.volumeRatio ?? '—'}x · 换手 ${h.turnoverRate ?? '—'}%（点击打开 GMGN）`;
-        return `<a class="hb-chip ${isFire ? 'fire' : 'rocket'}" href="${esc(h.gmgnUrl)}" target="_blank" rel="noopener" title="${esc(tip)}"><span>${icon}</span><span class="hb-time">${hm}</span><span class="hb-sym">${esc(h.symbol)}</span><span>${esc(h.label)} ${fmtUsd(h.marketCap)}</span>${deltaHtml}</a>`;
+        return `<a class="hb-chip ${chipCls}" href="${esc(h.gmgnUrl)}" target="_blank" rel="noopener" title="${esc(tip)}"><span>${icon}</span><span class="hb-time">${hm}</span><span class="hb-sym">${esc(h.symbol)}</span><span>${esc(h.label)} ${fmtUsd(h.marketCap)}</span>${deltaHtml}</a>`;
       })
       .join('');
   }
@@ -823,7 +857,7 @@
           }
         }
         playAlertSound();
-        showToast('已开启买点提醒（出现「底部放量 / 洗盘重启」将自动响铃+弹窗）');
+        showToast('已开启买点提醒（出现「底部放量 / 洗盘重启 / 异动起爆」将自动响铃+弹窗）');
       } else {
         showToast('已暂停买点提醒');
       }
