@@ -237,9 +237,11 @@ function evaluateBuySignal(r, T) {
         ? T.maxTaxRate == null || Math.max(r.buyTax || 0, r.sellTax || 0) <= T.maxTaxRate
         : null,
     dev:
-      r.creatorCreatedCount != null
-        ? T.maxCreatorCreatedCount == null || r.creatorCreatedCount <= T.maxCreatorCreatedCount
-        : null,
+      (r.ageDays != null && r.ageDays >= 30 && r.holders != null && r.holders >= 5000)
+        ? true
+        : r.creatorCreatedCount != null
+          ? T.maxCreatorCreatedCount == null || r.creatorCreatedCount <= T.maxCreatorCreatedCount
+          : null,
   };
 
   const active = [
