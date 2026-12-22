@@ -120,15 +120,23 @@ async function fetchDexBatch(addrs) {
       const res = await request(`${DEX_BASE}/latest/dex/tokens/${batch.join(',')}`, { timeout: 12000, retries: 1 });
       if (res.status !== 200) continue;
       const pairs = JSON.parse(res.text)?.pairs || [];
+      const MAIN_QUOTES = new Set(['SOL', 'WSOL', 'USDC', 'USDT', 'USD1']);
       for (const p of pairs) {
+        if (p.chainId && p.chainId !== 'solana') continue;
         const a = p.baseToken?.address;
         if (!a) continue;
         const prev = map.get(a);
         const liq = Number(p.liquidity?.usd || 0);
         const prevLiq = Number(prev?.liquidity?.usd || 0);
+        const pMain = MAIN_QUOTES.has(String(p.quoteToken?.symbol || '').toUpperCase()) && liq >= 500;
+        const prevMain = prev && MAIN_QUOTES.has(String(prev.quoteToken?.symbol || '').toUpperCase()) && prevLiq >= 500;
         const hasChg = p.priceChange && Object.keys(p.priceChange).length > 0;
         const prevHasChg = prev?.priceChange && Object.keys(prev.priceChange).length > 0;
-        if (!prev || (hasChg && !prevHasChg && liq >= prevLiq * 0.2) || (liq > prevLiq && (hasChg || !prevHasChg))) {
+        if (!prev || (pMain && !prevMain)) {
+          map.set(a, p);
+        } else if (!pMain && prevMain) {
+          continue;
+        } else if ((hasChg && !prevHasChg && liq >= prevLiq * 0.2) || (liq > prevLiq && (hasChg || !prevHasChg))) {
           map.set(a, p);
         }
       }

@@ -540,21 +540,30 @@ export class DualSourceEngine {
               const json = JSON.parse(res.text);
               const pairs = json.pairs || [];
 
+              const MAIN_QUOTES = new Set(['SOL', 'WSOL', 'USDC', 'USDT', 'USD1']);
               for (const p of pairs) {
+                if (p.chainId && p.chainId !== 'solana') continue;
                 const addr = p.baseToken?.address;
                 if (!addr || !addrSet.has(addr)) continue;
                 const wantPair = wantPairByAddr.get(addr);
                 const prev = bestByAddr.get(addr);
-                const isExact = wantPair && p.pairAddress === wantPair;
-                const prevExact = prev && wantPair && prev.pairAddress === wantPair;
                 const pLiq = Number(p.liquidity?.usd || 0);
                 const prevLiq = Number(prev?.liquidity?.usd || 0);
+                const pMain = MAIN_QUOTES.has(String(p.quoteToken?.symbol || '').toUpperCase()) && pLiq >= 500;
+                const prevMain = prev && MAIN_QUOTES.has(String(prev.quoteToken?.symbol || '').toUpperCase()) && prevLiq >= 500;
+                const isExact = wantPair && p.pairAddress === wantPair && pMain;
+                const prevExact = prev && wantPair && prev.pairAddress === wantPair && prevMain;
                 const pHasChg = p.priceChange && Object.keys(p.priceChange).length > 0;
                 const prevHasChg = prev?.priceChange && Object.keys(prev.priceChange).length > 0;
 
-                // 优先选流动性更高且含完整涨跌幅数据的主交易对
-                if (
-                  !prev ||
+                // 严格优先选 SOL/USDC/USDT/USD1 主流计价池（避免 MET 等非主流计价池导致价格/市值严重失真）
+                if (!prev) {
+                  bestByAddr.set(addr, p);
+                } else if (pMain && !prevMain) {
+                  bestByAddr.set(addr, p);
+                } else if (!pMain && prevMain) {
+                  continue;
+                } else if (
                   (pHasChg && !prevHasChg && pLiq >= prevLiq * 0.2) ||
                   (isExact && !prevExact && pHasChg) ||
                   (pLiq > prevLiq && (pHasChg || !prevHasChg))
