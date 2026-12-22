@@ -183,11 +183,13 @@ export class AutoTrader {
     if (!r.allLivePass) return null;
     const turn = r.marketCap > 0 && r.volume24h != null ? (r.volume24h / r.marketCap) * 100 : null;
     const volR = r.volume7d > 0 && r.volume24h != null ? r.volume24h / (r.volume7d / 7) : null;
+    const hasLive1hVol = r.volume1h != null && r.volume24h > 0 && r.volume1h >= (r.volume24h / 24) * 1.5;
     const c1 = r.change1h;
     const c6 = r.change6h;
     const c24 = r.change24h;
     if ((turn >= 35 && c24 <= -5 && c1 < 0) || (c24 <= -20 && volR >= 1.5)) return null;
     if ((c24 != null && c24 >= 100) || (c1 != null && c1 >= 35)) return null;
+    if (!hasLive1hVol) return null;
 
     if (
       volR != null &&
@@ -198,7 +200,7 @@ export class AutoTrader {
       c1 >= 3 &&
       c6 != null &&
       c6 > 0 &&
-      (c24 == null || (c24 >= 0 && c24 < 80))
+      (c24 == null || (c24 >= 0 && c24 <= 50))
     ) {
       return { label: '底部放量', icon: '🔥', volR, turn };
     }

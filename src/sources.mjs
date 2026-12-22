@@ -251,6 +251,7 @@ export class DualSourceEngine {
       if (!r.allLivePass) continue;
       const turn = r.marketCap > 0 && r.volume24h != null ? (r.volume24h / r.marketCap) * 100 : null;
       const volR = r.volume7d > 0 && r.volume24h != null ? r.volume24h / (r.volume7d / 7) : null;
+      const hasLive1hVol = r.volume1h != null && r.volume24h > 0 && r.volume1h >= (r.volume24h / 24) * 1.5;
       const c1 = r.change1h;
       const c6 = r.change6h;
       const c24 = r.change24h;
@@ -258,11 +259,11 @@ export class DualSourceEngine {
       const isOverheated = (c24 != null && c24 >= 100) || (c1 != null && c1 >= 35);
 
       let label = null;
-      if (!isOverheated && volR != null && volR >= 1.8 && turn != null && turn >= 15 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (c24 == null || (c24 >= 0 && c24 < 80))) {
+      if (!isOverheated && hasLive1hVol && volR != null && volR >= 1.8 && turn != null && turn >= 15 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (c24 == null || (c24 >= 0 && c24 <= 50))) {
         label = '底部放量';
-      } else if (!isOverheated && turn != null && turn >= 40 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (c24 == null || c24 >= -15) && (r.smartWallets || 0) >= 50) {
+      } else if (!isOverheated && hasLive1hVol && turn != null && turn >= 40 && c1 != null && c1 >= 3 && c6 != null && c6 > 0 && (c24 == null || c24 >= -15) && (r.smartWallets || 0) >= 50) {
         label = '洗盘重启';
-      } else if (c1 != null && c1 >= 20 && volR != null && volR >= 1.8 && turn != null && turn >= 5 && (c24 == null || c24 <= 120)) {
+      } else if (hasLive1hVol && c1 != null && c1 >= 20 && volR != null && volR >= 1.8 && turn != null && turn >= 5 && (c24 == null || c24 <= 120)) {
         label = '异动起爆';
       }
       if (!label) continue;
@@ -575,6 +576,7 @@ export class DualSourceEngine {
           marketCap: numOrNull(p.marketCap) ?? numOrNull(p.fdv),
           fdv: numOrNull(p.fdv),
           liquidityUsd: numOrNull(p.liquidity?.usd),
+          volume1h: numOrNull(p.volume?.h1),
           volume24h: numOrNull(p.volume?.h24),
           txns24hBuys: numOrNull(p.txns?.h24?.buys),
           txns24hSells: numOrNull(p.txns?.h24?.sells),
@@ -910,6 +912,7 @@ export class DualSourceEngine {
       const priceUsd = dex?.priceUsd ?? s.priceUsd ?? null;
       const marketCap = dex?.marketCap ?? s.marketCap ?? null;
       const liquidityUsd = dex?.liquidityUsd ?? s.liquidityUsd ?? null;
+      const volume1h = dex?.volume1h ?? null;
       const volume24h = dex?.volume24h ?? s.volume24h ?? null;
       const volume7d = gm?.volume7d ?? null;
       const change5m = dex?.change5m ?? s.change5m ?? null;
@@ -997,6 +1000,7 @@ export class DualSourceEngine {
         priceUsd,
         marketCap,
         liquidityUsd,
+        volume1h,
         volume24h,
         volume7d,
         high7d: gm?.high7d ?? null,

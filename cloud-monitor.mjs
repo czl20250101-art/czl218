@@ -269,12 +269,14 @@ function evaluateBuySignal(r, T) {
 
   const turnoverRate = r.marketCap > 0 && r.volume24h != null ? (r.volume24h / r.marketCap) * 100 : null;
   const volumeRatio = r.volume7d > 0 && r.volume24h != null ? r.volume24h / (r.volume7d / 7) : null;
+  const hasLive1hVol = r.volume1h != null && r.volume24h > 0 && r.volume1h >= (r.volume24h / 24) * 1.5;
   const c1h = r.change1h;
   const c6h = r.change6h;
   const c24h = r.change24h;
 
   // 排除放量阴跌
   if ((turnoverRate >= 35 && c24h <= -5 && c1h < 0) || (c24h <= -20 && volumeRatio >= 1.5)) return null;
+  if (!hasLive1hVol) return null;
   const isOverheated = (c24h != null && c24h >= 100) || (c1h != null && c1h >= 35);
 
   if (
@@ -287,7 +289,7 @@ function evaluateBuySignal(r, T) {
     c1h >= 3 &&
     c6h != null &&
     c6h > 0 &&
-    (c24h == null || (c24h >= 0 && c24h < 80))
+    (c24h == null || (c24h >= 0 && c24h <= 50))
   ) {
     return { label: '底部放量', icon: '🔥', turnoverRate, volumeRatio, watchOnly: false };
   }
@@ -391,6 +393,7 @@ async function main() {
       symbol: tk.symbol,
       name: tk.name,
       marketCap: mc,
+      volume1h: numOrNull(p.volume?.h1),
       volume24h: vol24h,
       volume7d: gm.volume7d ?? null,
       ageDays,
@@ -443,7 +446,7 @@ async function main() {
       `- **市值**：${fmtWan(row.marketCap)} ｜ **发布**：${row.ageDays} 天 ｜ **持币**：${row.holders}`,
       `- **涨跌**：1h **${c1}** ｜ 6h ${c6} ｜ 24h ${c24}`,
       `- **量能**：换手 **${sig.turnoverRate.toFixed(1)}%** ｜ 量比 **${sig.volumeRatio.toFixed(2)}x**`,
-      `- **成交**：24h ${fmtWan(row.volume24h)} ｜ 周成交 ${fmtWan(row.volume7d)}`,
+      `- **成交**：1h ${fmtWan(row.volume1h)} ｜ 24h ${fmtWan(row.volume24h)} ｜ 周成交 ${fmtWan(row.volume7d)}`,
       `- **筹码**：聪明钱 ${row.smartWallets ?? '—'} ｜ 浏览 ${row.visitingCount ?? '—'} 人 ｜ Top10 ${top10} ｜ 发币 ${row.creatorCreatedCount}`,
       `- **合约**：\`${row.address}\``,
       `- **直达**：[打开 GMGN](https://gmgn.ai/sol/token/${row.address}) ｜ [打开 DexScreener](https://dexscreener.com/solana/${String(row.pairId).toLowerCase()})`,

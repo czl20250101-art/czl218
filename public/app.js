@@ -300,7 +300,12 @@
     const c1h = r.change1h != null ? Number(r.change1h) : null;
     const c6h = r.change6h != null ? Number(r.change6h) : null;
     const c24h = r.change24h != null ? Number(r.change24h) : null;
+    const hasLive1hVol =
+      r.volume1h != null && r.volume24h != null && Number(r.volume24h) > 0
+        ? Number(r.volume1h) >= (Number(r.volume24h) / 24) * 1.5
+        : false;
     const detailParts = [];
+    if (r.volume1h != null) detailParts.push(`1h量 ${fmtUsd(r.volume1h)}`);
     if (volumeRatio != null) detailParts.push(`量比 ${volumeRatio.toFixed(2)}x`);
     if (turnoverRate != null) detailParts.push(`换手 ${turnoverRate.toFixed(1)}%`);
     if (drawdown7dPct != null) detailParts.push(`距7日高点 ${drawdown7dPct.toFixed(1)}%`);
@@ -316,6 +321,7 @@
       signal = { label: '放量阴跌', cls: 'sig-dump', tip: `⚠️ 高换手下跌，疑似派发/刷量阴跌（${detailStr}）` };
     } else if (
       !isOverheated &&
+      hasLive1hVol &&
       volumeRatio != null &&
       volumeRatio >= 1.8 &&
       turnoverRate != null &&
@@ -324,11 +330,12 @@
       c1h >= 3 &&
       c6h != null &&
       c6h > 0 &&
-      (c24h == null || (c24h >= 0 && c24h < 80))
+      (c24h == null || (c24h >= 0 && c24h <= 50))
     ) {
-      signal = { label: '底部放量', cls: 'sig-fire', tip: `🔥 底部放量首波启动且未过热，重点观察买点（${detailStr}）` };
+      signal = { label: '底部放量', cls: 'sig-fire', tip: `🔥 底部放量首波启动且当前1h真放量，重点观察买点（${detailStr}）` };
     } else if (
       !isOverheated &&
+      hasLive1hVol &&
       turnoverRate != null &&
       turnoverRate >= 40 &&
       c1h != null &&
@@ -338,8 +345,9 @@
       (c24h == null || c24h >= -15) &&
       (Number(r.smartWallets) || 0) >= 50
     ) {
-      signal = { label: '洗盘重启', cls: 'sig-rocket', tip: `🚀 高换手强势重启，右侧顺势观察（${detailStr}）` };
+      signal = { label: '洗盘重启', cls: 'sig-rocket', tip: `🚀 高换手强势重启且当前1h真放量，右侧顺势观察（${detailStr}）` };
     } else if (
+      hasLive1hVol &&
       c1h != null &&
       c1h >= 20 &&
       volumeRatio != null &&
