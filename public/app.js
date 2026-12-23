@@ -258,7 +258,7 @@
           ? T.maxTaxRate == null || Math.max(r.buyTax || 0, r.sellTax || 0) <= T.maxTaxRate
           : null,
       dev:
-        (r.ageDays != null && r.ageDays >= 30 && r.holders != null && r.holders >= 5000)
+        (r.ageDays != null && r.ageDays >= 30 && r.holders != null && r.holders >= 3000)
           ? true
           : r.creatorCreatedCount != null
             ? T.maxCreatorCreatedCount == null || r.creatorCreatedCount <= T.maxCreatorCreatedCount
@@ -268,7 +268,7 @@
       r.ageDays != null &&
       r.ageDays >= 30 &&
       r.holders != null &&
-      r.holders >= 5000 &&
+      r.holders >= 3000 &&
       T.maxCreatorCreatedCount != null &&
       r.creatorCreatedCount != null &&
       r.creatorCreatedCount > T.maxCreatorCreatedCount;
@@ -743,7 +743,7 @@
             </div>
 
             <div class="cell-center">
-              <span class="dev-pill ${r.checks.dev === false ? 'dev-fail' : 'dev-ok'}"${r.devExempt ? ' title="老币自动豁免（发布 ≥30天 且 持币 ≥5000）"' : ''}>${r.creatorCreatedCount != null ? esc(r.creatorCreatedCount) : '—'}</span>
+              <span class="dev-pill ${r.checks.dev === false ? 'dev-fail' : 'dev-ok'}"${r.devExempt ? ' title="老币自动豁免（发布 ≥30天 且 持币 ≥3000）"' : ''}>${r.creatorCreatedCount != null ? esc(r.creatorCreatedCount) : '—'}</span>
             </div>
 
             <div class="cell-links">

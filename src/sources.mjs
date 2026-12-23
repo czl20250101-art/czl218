@@ -979,7 +979,7 @@ export class DualSourceEngine {
             ? T.maxTaxRate == null || Math.max(buyTax || 0, sellTax || 0) <= T.maxTaxRate
             : null,
         dev:
-          (ageDays != null && ageDays >= 30 && holders != null && holders >= 5000)
+          (ageDays != null && ageDays >= 30 && holders != null && holders >= 3000)
             ? true
             : creatorCreatedCount != null
               ? T.maxCreatorCreatedCount == null || creatorCreatedCount <= T.maxCreatorCreatedCount
