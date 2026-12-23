@@ -418,38 +418,54 @@
     };
   }
 
+  function renderHistoryItem(h, liveMap) {
+    const d = new Date(Number(h.at));
+    const ymdhm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const isFire = h.label === '底部放量';
+    const isSurge = h.label === '异动起爆';
+    const icon = isFire ? '🔥' : isSurge ? '⚡' : '🚀';
+    const chipCls = isFire ? 'fire' : isSurge ? 'surge' : 'rocket';
+    const live = liveMap.get(h.address);
+    let deltaHtml = '';
+    if (live?.marketCap != null && h.marketCap > 0) {
+      const pct = ((live.marketCap - h.marketCap) / h.marketCap) * 100;
+      const cls = pct >= 0 ? 'up' : 'down';
+      deltaHtml = ` <span class="hb-delta ${cls}">→ 现${fmtUsd(live.marketCap)} (${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%)</span>`;
+    }
+    const tip = `触发时间：${ymdhm} · ${h.label} · 触发市值 ${fmtUsd(h.marketCap)} · 量比 ${h.volumeRatio ?? '—'}x · 换手 ${h.turnoverRate ?? '—'}%（点击打开 GMGN）`;
+    return `<a class="hb-chip ${chipCls}" href="${esc(h.gmgnUrl)}" target="_blank" rel="noopener" title="${esc(tip)}"><span>${icon}</span><span class="hb-time">${ymdhm}</span><span class="hb-sym">${esc(h.symbol)}</span><span>${esc(h.label)} ${fmtUsd(h.marketCap)}</span>${deltaHtml}</a>`;
+  }
+
   function renderHistory(snap) {
+    const barEl = document.getElementById('history-bar');
+    const previewEl = document.getElementById('history-preview');
     const listEl = document.getElementById('history-list');
+    const countEl = document.getElementById('hb-count');
     const clearBtn = document.getElementById('btn-clear-history');
-    if (!listEl) return;
+    const foldBtn = document.getElementById('btn-fold-history');
+    if (!listEl || !previewEl) return;
     const hist = snap.signalHistory || [];
     if (!hist.length) {
-      listEl.innerHTML = '<span class="hb-empty">暂无（触发「底部放量 / 洗盘重启 / 异动起爆」将自动留存 24 小时，方便次日回看）</span>';
+      previewEl.innerHTML = '<span class="hb-empty">暂无（触发「底部放量 / 洗盘重启 / 异动起爆」将自动留存 24 小时，方便次日回看）</span>';
+      listEl.innerHTML = '';
+      if (countEl) countEl.style.display = 'none';
       if (clearBtn) clearBtn.style.display = 'none';
+      if (foldBtn) foldBtn.style.display = 'none';
       return;
     }
+    if (countEl) {
+      countEl.textContent = String(hist.length);
+      countEl.style.display = '';
+    }
     if (clearBtn) clearBtn.style.display = '';
+    if (foldBtn) {
+      const collapsed = barEl ? barEl.classList.contains('collapsed') : true;
+      foldBtn.style.display = '';
+      foldBtn.textContent = collapsed ? `展开 (${hist.length})` : '收起';
+    }
     const liveMap = new Map((snap.rows || []).map((r) => [r.address, r]));
-    listEl.innerHTML = hist
-      .slice(0, 15)
-      .map((h) => {
-        const d = new Date(Number(h.at));
-        const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-        const isFire = h.label === '底部放量';
-        const isSurge = h.label === '异动起爆';
-        const icon = isFire ? '🔥' : isSurge ? '⚡' : '🚀';
-        const chipCls = isFire ? 'fire' : isSurge ? 'surge' : 'rocket';
-        const live = liveMap.get(h.address);
-        let deltaHtml = '';
-        if (live?.marketCap != null && h.marketCap > 0) {
-          const pct = ((live.marketCap - h.marketCap) / h.marketCap) * 100;
-          const cls = pct >= 0 ? 'up' : 'down';
-          deltaHtml = ` <span class="hb-delta ${cls}">→ 现${fmtUsd(live.marketCap)} (${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%)</span>`;
-        }
-        const tip = `触发时间：${d.toLocaleString('zh-CN')} · ${h.label} · 触发市值 ${fmtUsd(h.marketCap)} · 量比 ${h.volumeRatio ?? '—'}x · 换手 ${h.turnoverRate ?? '—'}%（点击打开 GMGN）`;
-        return `<a class="hb-chip ${chipCls}" href="${esc(h.gmgnUrl)}" target="_blank" rel="noopener" title="${esc(tip)}"><span>${icon}</span><span class="hb-time">${hm}</span><span class="hb-sym">${esc(h.symbol)}</span><span>${esc(h.label)} ${fmtUsd(h.marketCap)}</span>${deltaHtml}</a>`;
-      })
-      .join('');
+    previewEl.innerHTML = renderHistoryItem(hist[0], liveMap);
+    listEl.innerHTML = hist.slice(0, 30).map((h) => renderHistoryItem(h, liveMap)).join('');
   }
 
   function renderTrader(tr) {
@@ -954,6 +970,24 @@
         showToast('已清空 24h 买点记录');
       } catch {
         showToast('清空失败');
+      }
+    });
+  }
+
+  const btnFoldHistory = document.getElementById('btn-fold-history');
+  const historyBar = document.getElementById('history-bar');
+  if (btnFoldHistory && historyBar) {
+    if (localStorage.getItem('sol_hist_expanded') === '1') {
+      historyBar.classList.remove('collapsed');
+    }
+    btnFoldHistory.addEventListener('click', () => {
+      const collapsed = historyBar.classList.toggle('collapsed');
+      const total = state.snapshot?.signalHistory?.length || 0;
+      btnFoldHistory.textContent = collapsed ? `展开 (${total})` : '收起';
+      try {
+        localStorage.setItem('sol_hist_expanded', collapsed ? '0' : '1');
+      } catch {
+        /* ignore */
       }
     });
   }
