@@ -46,7 +46,7 @@
 
   <main class="page">
     <!-- 最上方：可实时修改的筛选指标面板 -->
-    <section class="threshold-panel" id="threshold-panel" aria-label="筛选指标设置">
+    <section class="threshold-panel collapsed" id="threshold-panel" aria-label="筛选指标设置">
       <div class="tp-head">
         <div class="tp-title">
           <span class="tp-badge">筛选指标</span>
@@ -56,7 +56,7 @@
         <div class="tp-actions">
           <button class="btn-save" id="btn-save-th" type="button">保存配置</button>
           <button class="btn-reset" id="btn-reset-th" type="button">恢复默认</button>
-          <button class="btn-reset" id="btn-fold-th" type="button">收起</button>
+          <button class="btn-reset" id="btn-fold-th" type="button">展开</button>
         </div>
       </div>
 
@@ -138,11 +138,11 @@
         </div>
         <div class="tr-actions">
           <button class="tr-btn" id="btn-tr-reset" type="button" title="清空持仓和记录，恢复 $500 模拟本金">重置 $500</button>
-          <button class="tr-btn" id="btn-tr-fold" type="button">收起</button>
+          <button class="tr-btn" id="btn-tr-fold" type="button">展开</button>
         </div>
       </div>
 
-      <div class="tr-body" id="tr-body">
+      <div class="tr-body collapsed" id="tr-body">
         <div class="tr-cfg-row" id="tr-cfg-form">
           <label class="tr-fld"><span>单笔</span><input type="number" id="tr-order" min="10" step="10" /><em>$</em></label>
           <label class="tr-fld"><span>最大持仓</span><input type="number" id="tr-maxpos" min="1" max="10" step="1" /><em>个</em></label>

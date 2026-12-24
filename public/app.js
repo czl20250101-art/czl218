@@ -552,7 +552,7 @@
         tradeEl.innerHTML = trades
           .map((t) => {
             const d = new Date(Number(t.at));
-            const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            const ymdhm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
             const isBuy = t.side === 'BUY';
             let pnlHtml = `<span>$${Number(t.amountUsd || 0).toFixed(1)}</span>`;
             if (!isBuy && t.pnlUsd != null) {
@@ -562,7 +562,7 @@
             }
             return `<div class="tr-item">
               <div class="tr-item-l">
-                <span style="color:var(--text-3)">${hm}</span>
+                <span style="color:var(--text-3)">${ymdhm}</span>
                 <span class="tr-tag ${isBuy ? 'buy' : 'sell'}">${isBuy ? '买' : '卖'}</span>
                 <b class="tr-sym">${esc(t.symbol)}</b>
                 <span style="color:var(--text-2)">${esc(t.reason)}</span>
@@ -977,18 +977,10 @@
   const btnFoldHistory = document.getElementById('btn-fold-history');
   const historyBar = document.getElementById('history-bar');
   if (btnFoldHistory && historyBar) {
-    if (localStorage.getItem('sol_hist_expanded') === '1') {
-      historyBar.classList.remove('collapsed');
-    }
     btnFoldHistory.addEventListener('click', () => {
       const collapsed = historyBar.classList.toggle('collapsed');
       const total = state.snapshot?.signalHistory?.length || 0;
       btnFoldHistory.textContent = collapsed ? `展开 (${total})` : '收起';
-      try {
-        localStorage.setItem('sol_hist_expanded', collapsed ? '0' : '1');
-      } catch {
-        /* ignore */
-      }
     });
   }
 
@@ -1040,23 +1032,13 @@
     });
   }
 
-  // 筛选指标面板收起/展开（记忆状态）
+  // 筛选指标面板收起/展开（每次打开页面默认收起）
   const btnFoldTh = document.getElementById('btn-fold-th');
   const thPanel = document.getElementById('threshold-panel');
   if (btnFoldTh && thPanel) {
-    const savedCollapsed = localStorage.getItem('sol_th_collapsed') === '1';
-    if (savedCollapsed) {
-      thPanel.classList.add('collapsed');
-      btnFoldTh.textContent = '展开';
-    }
     btnFoldTh.addEventListener('click', () => {
       const collapsed = thPanel.classList.toggle('collapsed');
       btnFoldTh.textContent = collapsed ? '展开' : '收起';
-      try {
-        localStorage.setItem('sol_th_collapsed', collapsed ? '1' : '0');
-      } catch {
-        /* ignore */
-      }
     });
   }
 
