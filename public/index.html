@@ -30,6 +30,8 @@
             <span>流动性 <b id="sum-liq">—</b></span>
             <span class="dot-sep">·</span>
             <span class="proxy-chip" id="proxy-tag">代理探测中…</span>
+            <span class="dot-sep">·</span>
+            <span class="sentiment-chip" id="sentiment-tag" title="基于达标币涨跌占比与全池成交额计算的链上市场温度">情绪计算中…</span>
           </div>
         </div>
       </div>
@@ -133,6 +135,9 @@
             <span>胜率 <b id="tr-winrate">—</b></span>
             <span class="dot-sep">·</span>
             <span>持仓 <b id="tr-pos-cnt">0/3</b></span>
+            <span class="dot-sep">·</span>
+            <span>回踩盯盘 <b id="tr-watch-cnt">0</b></span>
+            <span class="tr-cold-tag" id="tr-cold-tag" style="display:none">❄️ 冰点暂停开仓</span>
             <span class="tr-halt-tag" id="tr-halt-tag" style="display:none">⚠️ 今日已熔断</span>
           </div>
         </div>
@@ -150,13 +155,18 @@
           <label class="tr-fld"><span>TP1卖半</span><input type="number" id="tr-tp1" min="10" max="300" step="5" /><em>%</em></label>
           <label class="tr-fld"><span>回撤止盈</span><input type="number" id="tr-trail" min="5" max="50" step="1" /><em>%</em></label>
           <label class="tr-fld"><span>日亏熔断</span><input type="number" id="tr-daily" min="10" step="10" /><em>$</em></label>
+          <label class="tr-fld tr-chk" title="市场情绪处于冰点时自动暂停新开仓（已有持仓的止损/止盈仍正常执行）"><input type="checkbox" id="tr-pause-cold" checked /><span>冰点暂停开仓</span></label>
           <span class="tr-note">含 3% 真实模拟滑点/税费 · 买卖实时推微信 · 改完自动生效</span>
         </div>
 
-        <div class="tr-grid">
+        <div class="tr-grid tr-grid-3">
           <div class="tr-col">
             <div class="tr-sub">当前持仓</div>
-            <div class="tr-list" id="tr-pos-list"><div class="tr-empty">空仓等待中（出现「底部放量 / 洗盘重启」且流动性 ≥ $5万将自动买入）</div></div>
+            <div class="tr-list" id="tr-pos-list"><div class="tr-empty">空仓等待中（优先买「回踩二次启动」，兼顾「底部放量 / 洗盘重启」）</div></div>
+          </div>
+          <div class="tr-col">
+            <div class="tr-sub">起爆回踩盯盘池 (6h)</div>
+            <div class="tr-list" id="tr-watch-list"><div class="tr-empty">暂无起爆币（触发「异动起爆」自动入池盯盘，回撤 12%~35% 企稳拐头自动买）</div></div>
           </div>
           <div class="tr-col">
             <div class="tr-sub">最近成交</div>

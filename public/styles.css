@@ -949,6 +949,69 @@ body {
   border-radius: 999px;
 }
 
+.tr-cold-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0369a1;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.sentiment-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--subtle);
+  color: var(--text-2);
+  cursor: help;
+}
+
+.sentiment-chip.sent-cold {
+  color: #0369a1;
+  background: #f0f9ff;
+  border-color: #bae6fd;
+}
+
+.sentiment-chip.sent-warm {
+  color: #b45309;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.sentiment-chip.sent-hot {
+  color: #15803d;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.tr-fld.tr-chk {
+  cursor: pointer;
+  user-select: none;
+}
+
+.tr-fld.tr-chk input[type="checkbox"] {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.tr-grid-3 {
+  grid-template-columns: 1fr 1.15fr 1fr;
+}
+
+.tr-tag.watch {
+  color: #6d28d9;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+}
+
 .tr-actions {
   display: flex;
   align-items: center;

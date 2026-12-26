@@ -24,6 +24,8 @@ export const DEFAULT_TRADER_CONFIG = {
   maxHoldHours: 8, // 死水横盘超时平仓（小时）
   dailyMaxLossUsd: 60, // 当日最大亏损熔断（USD）
   cooldownHours: 24, // 同币防重复买入冷却（小时）
+  pauseOnCold: true, // 市场情绪冰点时自动暂停新开仓（已有持仓止损止盈照常执行）
+  pullbackWatchHours: 6, // 异动起爆后自动盯盘回踩时长（小时）
 };
 
 export function loadLocalEnv(rootDir) {
@@ -72,9 +74,11 @@ export class AutoTrader {
       cashUsd: c.initialBalanceUsd,
       positions: [], // 持仓列表
       trades: [], // 成交历史（倒序，最多保留 100 条）
+      surgeWatchlist: [], // 异动起爆后 6h 回踩观察池
       cooldownMap: {}, // address -> lastBuyMs
       dailyLoss: { date: todayStrBj(), realizedPnlUsd: 0, halted: false },
       stats: { totalClosed: 0, wins: 0, losses: 0, realizedPnlUsd: 0 },
+      lastSentiment: null,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -90,6 +94,7 @@ export class AutoTrader {
         this.state = {
           ...this.createFreshState(saved.config),
           ...saved,
+          surgeWatchlist: Array.isArray(saved.surgeWatchlist) ? saved.surgeWatchlist : [],
           config: { ...DEFAULT_TRADER_CONFIG, ...saved.config },
         };
       }
@@ -135,6 +140,7 @@ export class AutoTrader {
   updateConfig(patch = {}) {
     const c = { ...this.state.config };
     if (patch.enabled !== undefined) c.enabled = Boolean(patch.enabled);
+    if (patch.pauseOnCold !== undefined) c.pauseOnCold = Boolean(patch.pauseOnCold);
     if (patch.mode === 'paper' || patch.mode === 'live') {
       if (patch.mode === 'live' && !this.hasLiveKey()) {
         throw new Error('未检测到本地 .env 中的 SOL_PRIVATE_KEY，无法切换实盘模式');
@@ -177,6 +183,26 @@ export class AutoTrader {
     this.state = this.createFreshState(nextCfg);
     this.saveState();
     return this.getPublicState();
+  }
+
+  detectSurgeSignal(r) {
+    if (!r.allLivePass || !r.priceUsd || r.priceUsd <= 0) return false;
+    const turn = r.marketCap > 0 && r.volume24h != null ? (r.volume24h / r.marketCap) * 100 : null;
+    const volR = r.volume7d > 0 && r.volume24h != null ? r.volume24h / (r.volume7d / 7) : null;
+    const hasLive1hVol = r.volume1h != null && r.volume24h > 0 && r.volume1h >= (r.volume24h / 24) * 1.5;
+    const c1 = r.change1h;
+    const c24 = r.change24h;
+    if ((turn >= 35 && c24 <= -5 && c1 < 0) || (c24 <= -20 && volR >= 1.5)) return false;
+    return !!(
+      hasLive1hVol &&
+      c1 != null &&
+      c1 >= 20 &&
+      volR != null &&
+      volR >= 1.8 &&
+      turn != null &&
+      turn >= 5 &&
+      (c24 == null || c24 <= 120)
+    );
   }
 
   detectBuySignal(r) {
@@ -423,32 +449,156 @@ export class AutoTrader {
 
     if (dirty) this.saveState();
 
-    // 2) 检查是否满足新开仓条件
+    // 1.5) 维护「异动起爆 → 6h 回踩观察池」
+    this.state.lastSentiment = snapshot.marketSentiment || null;
+    if (!Array.isArray(this.state.surgeWatchlist)) this.state.surgeWatchlist = [];
+    const watchMs = (cfg.pullbackWatchHours || 6) * 3600 * 1000;
+    const heldSet = new Set(this.state.positions.map((p) => p.address));
+    const cooldownMs = cfg.cooldownHours * 3600 * 1000;
+    let watchDirty = false;
+
+    // 清理超期/跌破结构/已持仓项，并更新实时高点与回踩最低点
+    const nextWatch = [];
+    const pullbackReadyCandidates = [];
+    for (const w of this.state.surgeWatchlist) {
+      if (now > w.expiresAt || heldSet.has(w.address)) {
+        watchDirty = true;
+        continue;
+      }
+      const live = byAddr.get(w.address);
+      if (!live || !live.priceUsd || live.priceUsd <= 0) {
+        nextWatch.push(w);
+        continue;
+      }
+      if (live.priceUsd > w.peakPrice) {
+        w.peakPrice = live.priceUsd;
+        w.peakMc = live.marketCap ?? w.peakMc;
+        w.minPullbackPrice = live.priceUsd;
+        w.pullbackReady = false;
+        watchDirty = true;
+      }
+      if (w.minPullbackPrice == null || live.priceUsd < w.minPullbackPrice) {
+        w.minPullbackPrice = live.priceUsd;
+        watchDirty = true;
+      }
+      w.currentPrice = live.priceUsd;
+      w.currentMc = live.marketCap ?? w.currentMc;
+
+      const ddFromPeakPct = w.peakPrice > 0 ? ((live.priceUsd - w.peakPrice) / w.peakPrice) * 100 : 0;
+      const minDdPct = w.peakPrice > 0 ? ((w.minPullbackPrice - w.peakPrice) / w.peakPrice) * 100 : 0;
+      // 跌破起爆前基准价或自高点跌超 40% → 视为假起爆失效，移出观察池
+      if (ddFromPeakPct <= -40 || (w.basePrice > 0 && live.priceUsd < w.basePrice * 0.98)) {
+        watchDirty = true;
+        continue;
+      }
+      const ageMin = (now - w.addedAt) / 60000;
+      if (!w.pullbackReady && ageMin >= 15 && minDdPct <= -12 && minDdPct >= -35) {
+        w.pullbackReady = true;
+        watchDirty = true;
+      }
+
+      // 检查是否满足「回踩企稳二次启动」买点
+      const reboundPct = w.minPullbackPrice > 0 ? ((live.priceUsd - w.minPullbackPrice) / w.minPullbackPrice) * 100 : 0;
+      const hasVol = live.volume1h != null && live.volume24h > 0 && live.volume1h >= (live.volume24h / 24) * 1.2;
+      const turn = live.marketCap > 0 && live.volume24h != null ? (live.volume24h / live.marketCap) * 100 : null;
+      const volR = live.volume7d > 0 && live.volume24h != null ? live.volume24h / (live.volume7d / 7) : null;
+      const c5 = live.change5m;
+      const c1 = live.change1h;
+      const c24 = live.change24h;
+      const lastBuy = this.state.cooldownMap[w.address];
+      const liqOk = !(cfg.minLiquidityUsd > 0 && (live.liquidityUsd == null || live.liquidityUsd < cfg.minLiquidityUsd));
+      const top10Ok = !(cfg.maxTop10Rate > 0 && live.top10HolderRate != null && live.top10HolderRate > cfg.maxTop10Rate);
+
+      if (
+        w.pullbackReady &&
+        live.allLivePass &&
+        liqOk &&
+        top10Ok &&
+        !(lastBuy && now - lastBuy < cooldownMs) &&
+        reboundPct >= 4 &&
+        live.priceUsd < w.peakPrice * 0.95 &&
+        hasVol &&
+        (c5 == null || c5 > 0) &&
+        c1 != null &&
+        c1 > 0 &&
+        c1 < 30 &&
+        (c24 == null || c24 < 100)
+      ) {
+        pullbackReadyCandidates.push({
+          watch: w,
+          row: live,
+          sig: { label: '回踩二次启动', icon: '🎯', volR, turn, priority: 10 },
+        });
+      }
+      nextWatch.push(w);
+    }
+
+    // 把新出现的「异动起爆」自动加入 6h 回踩观察池
+    const watchSet = new Set(nextWatch.map((w) => w.address));
+    for (const r of rows) {
+      if (watchSet.has(r.address) || heldSet.has(r.address)) continue;
+      const lastBuy = this.state.cooldownMap[r.address];
+      if (lastBuy && now - lastBuy < cooldownMs) continue;
+      if (this.detectSurgeSignal(r)) {
+        const c1 = Number(r.change1h) || 20;
+        const basePrice = r.priceUsd / (1 + Math.max(0.05, c1 / 100));
+        nextWatch.unshift({
+          address: r.address,
+          symbol: r.symbol,
+          addedAt: now,
+          expiresAt: now + watchMs,
+          basePrice,
+          surgePrice: r.priceUsd,
+          peakPrice: r.priceUsd,
+          peakMc: r.marketCap,
+          minPullbackPrice: r.priceUsd,
+          currentPrice: r.priceUsd,
+          currentMc: r.marketCap,
+          pullbackReady: false,
+          gmgnUrl: r.links?.gmgn || `https://gmgn.ai/sol/token/${r.address}`,
+        });
+        watchSet.add(r.address);
+        watchDirty = true;
+      }
+    }
+    this.state.surgeWatchlist = nextWatch.slice(0, 20);
+    if (watchDirty) this.saveState();
+
+    // 2) 检查是否满足新开仓条件（含市场冰点保护）
     if (!cfg.enabled || cfg.mode !== 'paper') return;
     if (this.state.dailyLoss.halted) return;
+    if (cfg.pauseOnCold && snapshot.marketSentiment?.level === 'cold') return;
     if (this.state.positions.length >= cfg.maxPositions) return;
     if (this.state.cashUsd < Math.min(10, cfg.orderSizeUsd)) return;
 
-    const heldSet = new Set(this.state.positions.map((p) => p.address));
-    const cooldownMs = cfg.cooldownHours * 3600 * 1000;
-
-    // 优先买 1h 涨幅强且未过热的买点币
+    // 优先买「回踩二次启动」，再买常规「底部放量 / 洗盘重启」
+    const pickedAddrs = new Set();
     const candidates = [];
+    for (const c of pullbackReadyCandidates) {
+      pickedAddrs.add(c.row.address);
+      candidates.push(c);
+    }
     for (const r of rows) {
-      if (heldSet.has(r.address)) continue;
+      if (heldSet.has(r.address) || pickedAddrs.has(r.address)) continue;
       const lastBuy = this.state.cooldownMap[r.address];
       if (lastBuy && now - lastBuy < cooldownMs) continue;
       if (cfg.minLiquidityUsd > 0 && (r.liquidityUsd == null || r.liquidityUsd < cfg.minLiquidityUsd)) continue;
       if (cfg.maxTop10Rate > 0 && r.top10HolderRate != null && r.top10HolderRate > cfg.maxTop10Rate) continue;
       const sig = this.detectBuySignal(r);
-      if (sig) candidates.push({ row: r, sig });
+      if (sig) candidates.push({ row: r, sig: { ...sig, priority: 5 } });
     }
 
-    candidates.sort((a, b) => (Number(b.row.change1h) || 0) - (Number(a.row.change1h) || 0));
+    candidates.sort(
+      (a, b) => (b.sig.priority || 0) - (a.sig.priority || 0) || (Number(b.row.change1h) || 0) - (Number(a.row.change1h) || 0)
+    );
     for (const c of candidates) {
       if (this.state.positions.length >= cfg.maxPositions) break;
       if (this.state.cashUsd < cfg.orderSizeUsd) break;
       this.openPaperPosition(c.row, c.sig);
+      if (c.watch) {
+        this.state.surgeWatchlist = this.state.surgeWatchlist.filter((w) => w.address !== c.row.address);
+        this.saveState();
+      }
     }
   }
 
@@ -480,6 +630,20 @@ export class AutoTrader {
         ? Number(((this.state.stats.wins / this.state.stats.totalClosed) * 100).toFixed(1))
         : null;
 
+    const now = Date.now();
+    const surgeWatchlist = (this.state.surgeWatchlist || []).map((w) => {
+      const ddPct = w.peakPrice > 0 && w.currentPrice > 0 ? ((w.currentPrice - w.peakPrice) / w.peakPrice) * 100 : 0;
+      const reboundPct =
+        w.minPullbackPrice > 0 && w.currentPrice > 0 ? ((w.currentPrice - w.minPullbackPrice) / w.minPullbackPrice) * 100 : 0;
+      const remainMin = Math.max(0, Math.round((w.expiresAt - now) / 60000));
+      return {
+        ...w,
+        ddPct: Number(ddPct.toFixed(1)),
+        reboundPct: Number(reboundPct.toFixed(1)),
+        remainMin,
+      };
+    });
+
     return {
       config: cfg,
       hasLiveKey: this.hasLiveKey(),
@@ -492,6 +656,8 @@ export class AutoTrader {
       winRatePct,
       stats: this.state.stats,
       dailyLoss: this.state.dailyLoss,
+      marketSentiment: this.state.lastSentiment,
+      surgeWatchlist,
       positions,
       trades: this.state.trades.slice(0, 20),
       updatedAt: this.state.updatedAt,

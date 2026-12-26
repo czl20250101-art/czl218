@@ -491,6 +491,8 @@
     const pnl = document.getElementById('tr-pnl');
     const wr = document.getElementById('tr-winrate');
     const pc = document.getElementById('tr-pos-cnt');
+    const wc = document.getElementById('tr-watch-cnt');
+    const coldTag = document.getElementById('tr-cold-tag');
     const halt = document.getElementById('tr-halt-tag');
     if (eq) eq.textContent = `$${Number(tr.totalEquityUsd || 0).toFixed(2)}`;
     if (cash) cash.textContent = `$${Number(tr.cashUsd || 0).toFixed(2)}`;
@@ -507,6 +509,11 @@
           : '—';
     }
     if (pc) pc.textContent = `${(tr.positions || []).length}/${cfg.maxPositions || 3}`;
+    if (wc) wc.textContent = String((tr.surgeWatchlist || []).length);
+    if (coldTag) {
+      const isColdPaused = cfg.enabled && cfg.pauseOnCold !== false && tr.marketSentiment?.level === 'cold';
+      coldTag.style.display = isColdPaused ? '' : 'none';
+    }
     if (halt) halt.style.display = tr.dailyLoss?.halted ? '' : 'none';
 
     if (!state.traderFormInitialized) {
@@ -520,6 +527,8 @@
       setV('tr-tp1', cfg.tp1Pct);
       setV('tr-trail', cfg.trailingStopPct);
       setV('tr-daily', cfg.dailyMaxLossUsd);
+      const coldChk = document.getElementById('tr-pause-cold');
+      if (coldChk) coldChk.checked = cfg.pauseOnCold !== false;
       state.traderFormInitialized = true;
     }
 
@@ -528,7 +537,7 @@
       const list = tr.positions || [];
       if (!list.length) {
         posEl.innerHTML =
-          '<div class="tr-empty">空仓等待中（出现「底部放量 / 洗盘重启」且流动性 ≥ $5万将自动买入）</div>';
+          '<div class="tr-empty">空仓等待中（优先买「回踩二次启动」，兼顾「底部放量 / 洗盘重启」）</div>';
       } else {
         posEl.innerHTML = list
           .map((p) => {
@@ -546,6 +555,33 @@
                 <span class="tr-pnl ${cls}">${sign}$${p.unrealPnlUsd.toFixed(2)} (${sign}${p.unrealPnlPct.toFixed(1)}%)</span>
                 <button class="tr-close-btn" type="button" data-tr-close="${esc(p.id)}">平仓</button>
               </div>
+            </div>`;
+          })
+          .join('');
+      }
+    }
+
+    const watchEl = document.getElementById('tr-watch-list');
+    if (watchEl) {
+      const wList = tr.surgeWatchlist || [];
+      if (!wList.length) {
+        watchEl.innerHTML =
+          '<div class="tr-empty">暂无起爆币（触发「异动起爆」自动入池盯盘，回撤 12%~35% 企稳拐头自动买）</div>';
+      } else {
+        watchEl.innerHTML = wList
+          .map((w) => {
+            const st = w.pullbackReady
+              ? `<span class="tr-tag tp1">已回踩 · 待拐头</span>`
+              : `<span class="tr-tag watch">等回踩</span>`;
+            const ddStr = `${w.ddPct >= 0 ? '+' : ''}${w.ddPct}%`;
+            const rebStr = w.reboundPct > 0 ? ` · 反弹+${w.reboundPct}%` : '';
+            return `<div class="tr-item">
+              <div class="tr-item-l">
+                <a class="tr-sym" href="${esc(w.gmgnUrl)}" target="_blank" rel="noopener">${esc(w.symbol)}</a>
+                ${st}
+                <span>峰${fmtUsd(w.peakMc)} → 现${fmtUsd(w.currentMc)} (${ddStr}${rebStr})</span>
+              </div>
+              <div class="tr-item-r"><span style="color:var(--text-3)">剩${w.remainMin}m</span></div>
             </div>`;
           })
           .join('');
@@ -588,6 +624,13 @@
     const proxyTag = document.getElementById('proxy-tag');
     if (proxyTag) {
       proxyTag.textContent = snap.proxy ? `代理 ${snap.proxy}` : snap.proxyChecked ? '直连' : '探测中…';
+    }
+    const sentTag = document.getElementById('sentiment-tag');
+    if (sentTag && snap.marketSentiment) {
+      const s = snap.marketSentiment;
+      sentTag.textContent = `${s.icon} ${s.label} (${s.up24hPct}%涨)`;
+      sentTag.className = `sentiment-chip sent-${s.level}`;
+      sentTag.title = s.tip || '';
     }
     renderHistory(snap);
     renderTrader(snap.trader);
@@ -1054,10 +1097,11 @@
   let trCfgTimer = null;
   const trCfgForm = document.getElementById('tr-cfg-form');
   if (trCfgForm) {
-    trCfgForm.addEventListener('input', () => {
+    const saveTrCfg = () => {
       clearTimeout(trCfgTimer);
       trCfgTimer = setTimeout(async () => {
         const val = (id) => Number(document.getElementById(id)?.value);
+        const pauseOnCold = document.getElementById('tr-pause-cold')?.checked ?? true;
         try {
           const res = await fetch('/api/trader/config', {
             method: 'PUT',
@@ -1069,6 +1113,7 @@
               tp1Pct: val('tr-tp1'),
               trailingStopPct: val('tr-trail'),
               dailyMaxLossUsd: val('tr-daily'),
+              pauseOnCold,
             }),
           });
           const j = await res.json();
@@ -1077,8 +1122,10 @@
         } catch {
           /* ignore */
         }
-      }, 900);
-    });
+      }, 600);
+    };
+    trCfgForm.addEventListener('input', saveTrCfg);
+    trCfgForm.addEventListener('change', saveTrCfg);
   }
 
   const trPosList = document.getElementById('tr-pos-list');

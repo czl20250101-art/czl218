@@ -1060,6 +1060,43 @@ export class DualSourceEngine {
 
     this.recordBuySignals(rows);
 
+    const passRows = rows.filter((r) => r.allLivePass);
+    const sampleRows = passRows.length >= 5 ? passRows : rows.filter((r) => r.change24h != null);
+    const with24h = sampleRows.filter((r) => r.change24h != null);
+    const with1h = sampleRows.filter((r) => r.change1h != null);
+    const up24h = with24h.filter((r) => Number(r.change24h) > 0).length;
+    const up1h = with1h.filter((r) => Number(r.change1h) > 0).length;
+    const up24hPct = with24h.length ? Math.round((up24h / with24h.length) * 100) : 50;
+    const up1hPct = with1h.length ? Math.round((up1h / with1h.length) * 100) : 50;
+    const totalVol24h = rows.reduce((s, r) => s + (Number(r.volume24h) || 0), 0);
+
+    let sentimentLevel = 'warm';
+    let sentimentIcon = '🌤️';
+    let sentimentLabel = '温和 · 择机入场';
+    if (
+      up24hPct < 35 ||
+      (up24hPct < 45 && up1hPct < 30) ||
+      (rows.length >= 20 && totalVol24h < 5000000)
+    ) {
+      sentimentLevel = 'cold';
+      sentimentIcon = '❄️';
+      sentimentLabel = '冰点 · 暂停开仓';
+    } else if (up24hPct >= 60 && up1hPct >= 50 && totalVol24h >= 8000000) {
+      sentimentLevel = 'hot';
+      sentimentIcon = '🔥';
+      sentimentLabel = '火热 · 积极博弈';
+    }
+    const marketSentiment = {
+      level: sentimentLevel,
+      icon: sentimentIcon,
+      label: sentimentLabel,
+      up24hPct,
+      up1hPct,
+      sampleCount: with24h.length,
+      totalVol24h,
+      tip: `达标币 24h 上涨占比 ${up24hPct}%（${up24h}/${with24h.length}），1h 上涨占比 ${up1hPct}%，全池 24h 成交 $${(totalVol24h / 10000).toFixed(0)}万`,
+    };
+
     return {
       serverTime: new Date().toISOString(),
       proxy: getProxy() || this.proxy || null,
@@ -1067,6 +1104,7 @@ export class DualSourceEngine {
       auth: this.getAuthStatus(),
       thresholds: this.thresholds,
       sources: this.status,
+      marketSentiment,
       signalHistory: this.signalHistory,
       rows,
     };
