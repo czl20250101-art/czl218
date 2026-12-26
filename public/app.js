@@ -264,15 +264,24 @@
             ? T.maxCreatorCreatedCount == null || r.creatorCreatedCount <= T.maxCreatorCreatedCount
             : null,
     };
+    const isOldCoin = r.ageDays != null && r.ageDays >= 30 && r.holders != null && r.holders >= 3000;
+    const isValidSym = (() => {
+      const s = String(r.symbol || '').trim();
+      if (!s) return false;
+      if (T.rejectMixedCase !== false && /[A-Z]/.test(s) && /[a-z]/.test(s)) return false;
+      const minLen = T.nameLetterMin ?? 3;
+      const maxLen = T.nameLetterMax ?? 8;
+      if (/^[A-Za-z]+$/.test(s)) return s.length >= minLen && s.length <= maxLen;
+      return isOldCoin && s.length <= maxLen;
+    })();
     const devExempt =
-      r.ageDays != null &&
-      r.ageDays >= 30 &&
-      r.holders != null &&
-      r.holders >= 3000 &&
+      isOldCoin &&
       T.maxCreatorCreatedCount != null &&
       r.creatorCreatedCount != null &&
       r.creatorCreatedCount > T.maxCreatorCreatedCount;
+    checks.symbol = isValidSym;
     const activeRules = [
+      { enabled: true, ok: checks.symbol },
       { enabled: T.minMarketCapUsd != null || T.maxMarketCapUsd != null, ok: checks.marketCap },
       { enabled: T.minAgeDays != null, ok: checks.age },
       { enabled: T.minHolders != null, ok: checks.holders },

@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request, setProxy, sleep } from './src/proxy-fetch.mjs';
 import { resolveProxy, DEFAULT_THRESHOLDS } from './src/sources.mjs';
-import { scanMarketTokens } from './src/scanner.mjs';
+import { scanMarketTokens, isValidSymbol } from './src/scanner.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_FILE = path.join(ROOT, 'data', 'tokens.json');
@@ -230,7 +230,9 @@ async function enrichGmgn(addrs) {
 }
 
 function evaluateBuySignal(r, T) {
+  const isOldCoin = r.ageDays != null && r.ageDays >= 30 && r.holders != null && r.holders >= 3000;
   const checks = {
+    symbol: isValidSymbol(r.symbol, T, isOldCoin),
     marketCap:
       r.marketCap != null
         ? (T.minMarketCapUsd == null || r.marketCap >= T.minMarketCapUsd) &&
@@ -255,7 +257,7 @@ function evaluateBuySignal(r, T) {
         ? T.maxTaxRate == null || Math.max(r.buyTax || 0, r.sellTax || 0) <= T.maxTaxRate
         : null,
     dev:
-      (r.ageDays != null && r.ageDays >= 30 && r.holders != null && r.holders >= 3000)
+      isOldCoin
         ? true
         : r.creatorCreatedCount != null
           ? T.maxCreatorCreatedCount == null || r.creatorCreatedCount <= T.maxCreatorCreatedCount
@@ -263,6 +265,7 @@ function evaluateBuySignal(r, T) {
   };
 
   const active = [
+    { enabled: true, ok: checks.symbol },
     { enabled: T.minMarketCapUsd != null || T.maxMarketCapUsd != null, ok: checks.marketCap },
     { enabled: T.minAgeDays != null, ok: checks.age },
     { enabled: T.minHolders != null, ok: checks.holders },

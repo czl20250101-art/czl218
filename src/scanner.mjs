@@ -19,19 +19,19 @@ const GMGN_HEADERS = {
 
 const numOrNull = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
-function isValidSymbol(symbol, thresholds) {
+export function isValidSymbol(symbol, thresholds = {}, isOldCoin = false) {
   if (!symbol || typeof symbol !== 'string') return false;
   const s = symbol.trim();
+  if (!s) return false;
+  if (thresholds.rejectMixedCase !== false && /[A-Z]/.test(s) && /[a-z]/.test(s)) {
+    return false;
+  }
   const minLen = thresholds.nameLetterMin ?? 3;
   const maxLen = thresholds.nameLetterMax ?? 8;
-  if (s.length < minLen || s.length > maxLen) return false;
-  if (!/^[A-Za-z]+$/.test(s)) return false;
-  if (thresholds.rejectMixedCase !== false) {
-    const isAllUpper = s === s.toUpperCase();
-    const isAllLower = s === s.toLowerCase();
-    if (!isAllUpper && !isAllLower) return false;
+  if (/^[A-Za-z]+$/.test(s)) {
+    return s.length >= minLen && s.length <= maxLen;
   }
-  return true;
+  return isOldCoin && s.length <= maxLen;
 }
 
 /**
@@ -274,7 +274,7 @@ async function discoverFromDexScreener(thresholds) {
     const ageDays = createdMs != null ? (nowMs - createdMs) / 86400000 : null;
     const liqUsd = numOrNull(p.liquidity?.usd) || 0;
     const oldCoinSymbolExempt = ageDays != null && ageDays >= 30 && liqUsd >= 50000;
-    if (!oldCoinSymbolExempt && !isValidSymbol(sym, thresholds)) continue;
+    if (!isValidSymbol(sym, thresholds, oldCoinSymbolExempt)) continue;
 
     const mc = numOrNull(p.marketCap) ?? numOrNull(p.fdv);
     if (mc != null) {
@@ -378,7 +378,7 @@ export async function scanMarketTokens(thresholds, onProgress = () => {}) {
       const ageDays = sec != null ? (nowSec - sec) / 86400 : null;
       const oldCoinExempt = ageDays != null && ageDays >= 30 && holders != null && holders >= 3000;
 
-      if (!oldCoinExempt && !isValidSymbol(r.symbol, thresholds)) return false;
+      if (!isValidSymbol(r.symbol, thresholds, oldCoinExempt)) return false;
 
       const mc = numOrNull(r.market_cap);
       if (mc != null) {

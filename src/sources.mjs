@@ -12,7 +12,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { request, setProxy, getProxy, sleep } from './proxy-fetch.mjs';
-import { scanMarketTokens } from './scanner.mjs';
+import { scanMarketTokens, isValidSymbol } from './scanner.mjs';
 
 const DEX_BASE = 'https://api.dexscreener.com';
 const GMGN_BASE = 'https://gmgn.ai';
@@ -954,7 +954,9 @@ export class DualSourceEngine {
       const botDegenRate = gm?.botDegenRate ?? s.botDegenRate ?? null;
       const devTeamHoldRate = gm?.devTeamHoldRate ?? tk.devTeamHoldRate ?? 0;
 
+      const isOldCoin = ageDays != null && ageDays >= 30 && holders != null && holders >= 3000;
       const checks = {
+        symbol: isValidSymbol(tk.symbol, T, isOldCoin),
         marketCap:
           marketCap != null
             ? (T.minMarketCapUsd == null || marketCap >= T.minMarketCapUsd) &&
@@ -979,7 +981,7 @@ export class DualSourceEngine {
             ? T.maxTaxRate == null || Math.max(buyTax || 0, sellTax || 0) <= T.maxTaxRate
             : null,
         dev:
-          (ageDays != null && ageDays >= 30 && holders != null && holders >= 3000)
+          isOldCoin
             ? true
             : creatorCreatedCount != null
               ? T.maxCreatorCreatedCount == null || creatorCreatedCount <= T.maxCreatorCreatedCount
@@ -987,6 +989,7 @@ export class DualSourceEngine {
       };
 
       const activeRules = [
+        { enabled: true, ok: checks.symbol },
         { enabled: T.minMarketCapUsd != null || T.maxMarketCapUsd != null, ok: checks.marketCap },
         { enabled: T.minAgeDays != null, ok: checks.age },
         { enabled: T.minHolders != null, ok: checks.holders },
