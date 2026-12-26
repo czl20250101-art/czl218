@@ -268,7 +268,13 @@ async function discoverFromDexScreener(thresholds) {
   const entries = [];
   for (const [addr, p] of bestPairByAddr.entries()) {
     const sym = String(p.baseToken?.symbol || '').trim();
-    if (!isValidSymbol(sym, thresholds)) continue;
+    if (!sym) continue;
+
+    const createdMs = p.pairCreatedAt ? Number(p.pairCreatedAt) : null;
+    const ageDays = createdMs != null ? (nowMs - createdMs) / 86400000 : null;
+    const liqUsd = numOrNull(p.liquidity?.usd) || 0;
+    const oldCoinSymbolExempt = ageDays != null && ageDays >= 30 && liqUsd >= 50000;
+    if (!oldCoinSymbolExempt && !isValidSymbol(sym, thresholds)) continue;
 
     const mc = numOrNull(p.marketCap) ?? numOrNull(p.fdv);
     if (mc != null) {
@@ -276,9 +282,7 @@ async function discoverFromDexScreener(thresholds) {
       if (thresholds.maxMarketCapUsd != null && mc > thresholds.maxMarketCapUsd * 1.4) continue;
     }
 
-    const createdMs = p.pairCreatedAt ? Number(p.pairCreatedAt) : null;
-    if (createdMs != null && thresholds.minAgeDays != null && thresholds.minAgeDays > 0) {
-      const ageDays = (nowMs - createdMs) / 86400000;
+    if (ageDays != null && thresholds.minAgeDays != null && thresholds.minAgeDays > 0) {
       if (ageDays < Math.max(0, thresholds.minAgeDays - 1)) continue;
     }
 
@@ -365,8 +369,16 @@ export async function scanMarketTokens(thresholds, onProgress = () => {}) {
 
   const gmgnCandidates = rawList
     .filter((r) => {
-      if (!isValidSymbol(r.symbol, thresholds)) return false;
+      if (!r.symbol || !String(r.symbol).trim()) return false;
       if (Number(r.is_honeypot) === 1) return false;
+
+      const holders = numOrNull(r.holder_count);
+      const createdSec = numOrNull(r.creation_timestamp) ?? numOrNull(r.open_timestamp);
+      const sec = createdSec != null ? (createdSec > 1e12 ? createdSec / 1000 : createdSec) : null;
+      const ageDays = sec != null ? (nowSec - sec) / 86400 : null;
+      const oldCoinExempt = ageDays != null && ageDays >= 30 && holders != null && holders >= 3000;
+
+      if (!oldCoinExempt && !isValidSymbol(r.symbol, thresholds)) return false;
 
       const mc = numOrNull(r.market_cap);
       if (mc != null) {
@@ -374,15 +386,11 @@ export async function scanMarketTokens(thresholds, onProgress = () => {}) {
         if (thresholds.maxMarketCapUsd != null && mc > thresholds.maxMarketCapUsd * 1.4) return false;
       }
 
-      const holders = numOrNull(r.holder_count);
       if (holders != null && thresholds.minHolders != null && holders < thresholds.minHolders * 0.7) {
         return false;
       }
 
-      const createdSec = numOrNull(r.creation_timestamp) ?? numOrNull(r.open_timestamp);
-      if (createdSec != null && thresholds.minAgeDays != null && thresholds.minAgeDays > 0) {
-        const sec = createdSec > 1e12 ? createdSec / 1000 : createdSec;
-        const ageDays = (nowSec - sec) / 86400;
+      if (ageDays != null && thresholds.minAgeDays != null && thresholds.minAgeDays > 0) {
         if (ageDays < Math.max(0, thresholds.minAgeDays - 1)) return false;
       }
 
