@@ -299,6 +299,7 @@ async function discoverFromDexScreener(thresholds) {
 
     const twitter = buildTwitterObj(twUrl);
     if (thresholds.requireTwitter && !twitter) continue;
+    if (!webUrl || !String(webUrl).trim()) continue;
 
     let overall = 'pending';
     if (!twitter && !webUrl) overall = 'social_fail';
@@ -395,6 +396,7 @@ export async function scanMarketTokens(thresholds, onProgress = () => {}) {
       }
 
       if (thresholds.requireTwitter && !r.twitter_username) return false;
+      if (!r.website || !String(r.website).trim()) return false;
       return true;
     })
     .map(fromGmgnEntry);

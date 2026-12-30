@@ -280,8 +280,10 @@
       r.creatorCreatedCount != null &&
       r.creatorCreatedCount > T.maxCreatorCreatedCount;
     checks.symbol = isValidSym;
+    checks.website = !!(r.website && String(r.website).trim());
     const activeRules = [
       { enabled: true, ok: checks.symbol },
+      { enabled: true, ok: checks.website },
       { enabled: T.minMarketCapUsd != null || T.maxMarketCapUsd != null, ok: checks.marketCap },
       { enabled: T.minAgeDays != null, ok: checks.age },
       { enabled: T.minHolders != null, ok: checks.holders },

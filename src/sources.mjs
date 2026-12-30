@@ -955,8 +955,10 @@ export class DualSourceEngine {
       const devTeamHoldRate = gm?.devTeamHoldRate ?? tk.devTeamHoldRate ?? 0;
 
       const isOldCoin = ageDays != null && ageDays >= 30 && holders != null && holders >= 3000;
+      const hasWebsite = !!(tk.website && String(tk.website).trim());
       const checks = {
         symbol: isValidSymbol(tk.symbol, T, isOldCoin),
+        website: hasWebsite,
         marketCap:
           marketCap != null
             ? (T.minMarketCapUsd == null || marketCap >= T.minMarketCapUsd) &&
@@ -990,6 +992,7 @@ export class DualSourceEngine {
 
       const activeRules = [
         { enabled: true, ok: checks.symbol },
+        { enabled: true, ok: checks.website },
         { enabled: T.minMarketCapUsd != null || T.maxMarketCapUsd != null, ok: checks.marketCap },
         { enabled: T.minAgeDays != null, ok: checks.age },
         { enabled: T.minHolders != null, ok: checks.holders },

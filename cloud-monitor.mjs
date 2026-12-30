@@ -233,6 +233,7 @@ function evaluateBuySignal(r, T) {
   const isOldCoin = r.ageDays != null && r.ageDays >= 30 && r.holders != null && r.holders >= 3000;
   const checks = {
     symbol: isValidSymbol(r.symbol, T, isOldCoin),
+    website: !!(r.website && String(r.website).trim()),
     marketCap:
       r.marketCap != null
         ? (T.minMarketCapUsd == null || r.marketCap >= T.minMarketCapUsd) &&
@@ -266,6 +267,7 @@ function evaluateBuySignal(r, T) {
 
   const active = [
     { enabled: true, ok: checks.symbol },
+    { enabled: true, ok: checks.website },
     { enabled: T.minMarketCapUsd != null || T.maxMarketCapUsd != null, ok: checks.marketCap },
     { enabled: T.minAgeDays != null, ok: checks.age },
     { enabled: T.minHolders != null, ok: checks.holders },
@@ -403,6 +405,7 @@ async function main() {
       address: tk.address,
       symbol: tk.symbol,
       name: tk.name,
+      website: tk.website || null,
       marketCap: mc,
       volume1h: numOrNull(p.volume?.h1),
       volume24h: vol24h,
